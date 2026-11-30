@@ -1,0 +1,129 @@
+
+:root {
+  font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+
+  color-scheme: light;
+
+  --page-bg: #ffffff;
+  --surface: #ffffff;
+  --surface-secondary: #f8fafc;
+  --surface-hover: #f1f5f9;
+  --border: #e2e8f0;
+
+  --text-primary: #172033;
+  --text-secondary: #64748b;
+  --text-muted: #94a3b8;
+
+  --accent: #4f46e5;
+  --accent-hover: #4338ca;
+  --accent-soft: #eef2ff;
+  --accent-text: #ffffff;
+
+  --user-message-bg: #eef2ff;
+  --assistant-message-bg: transparent;
+
+  --input-bg: #ffffff;
+  --input-border: #dbe1ea;
+
+  --danger-bg: #fef2f2;
+  --danger-text: #b91c1c;
+
+  --shadow-sm: 0 2px 8px rgba(15, 23, 42, 0.04);
+  --shadow-md: 0 12px 35px rgba(15, 23, 42, 0.08);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --page-bg: #0b1120;
+  --surface: #111827;
+  --surface-secondary: #172033;
+  --surface-hover: #202b3d;
+  --border: #273449;
+
+  --text-primary: #e5e7eb;
+  --text-secondary: #a3afc2;
+  --text-muted: #7f8da3;
+
+  --accent: #818cf8;
+  --accent-hover: #6366f1;
+  --accent-soft: #252b4b;
+  --accent-text: #ffffff;
+
+  --user-message-bg: #252b4b;
+  --assistant-message-bg: transparent;
+
+  --input-bg: #111827;
+  --input-border: #334155;
+
+  --danger-bg: #3b1d27;
+  --danger-text: #fca5a5;
+
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.15);
+  --shadow-md: 0 12px 35px rgba(0, 0, 0, 0.25);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100%;
+}
+
+html {
+  background: var(--page-bg);
+  transition: background-color 0.2s ease;
+}
+
+body {
+  min-height: 100vh;
+  color: var(--text-primary);
+  background: var(--page-bg);
+  transition:
+    background-color 0.2s ease,
+    color 0.2s ease;
+}
+
+button,
+input,
+textarea,
+select {
+  font-family: inherit;
+}
+
+button {
+  -webkit-tap-highlight-color: transparent;
+}
+
+button:focus-visible,
+input:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+::selection {
+  color: var(--text-primary);
+  background: var(--accent-soft);
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 10px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-muted);
+}
