@@ -3,10 +3,10 @@ const config = {
   nodeEnv: process.env.NODE_ENV || "development",
 
   logging: {
-  level:
-    process.env.LOG_LEVEL ||
-    (process.env.NODE_ENV === "production" ? "info" : "debug")
-},
+    level:
+      process.env.LOG_LEVEL ||
+      (process.env.NODE_ENV === "production" ? "info" : "debug")
+  },
 
   port:
     process.env.PORT === undefined
@@ -60,26 +60,67 @@ const config = {
   },
 
   embeddings: {
-    baseUrl: process.env.OLLAMA_BASE_URL,
-    model: process.env.OLLAMA_EMBEDDING_MODEL,
-    dimensions: Number(process.env.OLLAMA_EMBEDDING_DIMENSIONS)
+    // Select the embedding provider through an environment variable.
+    // Default to Ollama so existing local development continues to work.
+    provider: process.env.EMBEDDING_PROVIDER || "ollama",
+
+    ollama: {
+      baseUrl: process.env.OLLAMA_BASE_URL,
+      model: process.env.OLLAMA_EMBEDDING_MODEL,
+      dimensions: Number(process.env.OLLAMA_EMBEDDING_DIMENSIONS || 768)
+    },
+
+    cloudflare: {
+      accountId: process.env.CLOUDFLARE_ACCOUNT_ID,
+      apiToken: process.env.CLOUDFLARE_API_TOKEN,
+      model:
+        process.env.CLOUDFLARE_EMBEDDING_MODEL ||
+        "@cf/baai/bge-base-en-v1.5",
+      dimensions: Number(
+        process.env.CLOUDFLARE_EMBEDDING_DIMENSIONS || 768
+      )
+    }
   }
 };
 
 export const validateConfig = () => {
-  // Check required environment variables.
   const requiredVariables = [
     ["MONGODB_URI", config.mongodb.uri],
     ["GROQ_API_KEY", config.groq.apiKey],
     ["JWT_ACCESS_SECRET", config.jwt.accessSecret],
-    ["JWT_REFRESH_SECRET", config.jwt.refreshSecret],
-    ["OLLAMA_BASE_URL", config.embeddings.baseUrl],
-    ["OLLAMA_EMBEDDING_MODEL", config.embeddings.model]
+    ["JWT_REFRESH_SECRET", config.jwt.refreshSecret]
   ];
 
   const missingVariables = requiredVariables
     .filter(([, value]) => !value)
     .map(([name]) => name);
+
+  if (!["ollama", "cloudflare"].includes(config.embeddings.provider)) {
+    throw new Error(
+      "EMBEDDING_PROVIDER must be either 'ollama' or 'cloudflare'."
+    );
+  }
+
+  // Validate only the configuration required by the selected provider.
+  if (config.embeddings.provider === "ollama") {
+    if (!config.embeddings.ollama.baseUrl) {
+      missingVariables.push("OLLAMA_BASE_URL");
+    }
+
+    if (!config.embeddings.ollama.model) {
+      missingVariables.push("OLLAMA_EMBEDDING_MODEL");
+    }
+  }
+
+  if (config.embeddings.provider === "cloudflare") {
+    if (!config.embeddings.cloudflare.accountId) {
+      missingVariables.push("CLOUDFLARE_ACCOUNT_ID");
+    }
+
+    if (!config.embeddings.cloudflare.apiToken) {
+      missingVariables.push("CLOUDFLARE_API_TOKEN");
+    }
+  }
 
   if (missingVariables.length > 0) {
     throw new Error(
@@ -120,16 +161,18 @@ export const validateConfig = () => {
     throw new Error("FRONTEND_URL must use HTTPS in production.");
   }
 
-  // Normalize the origin.
   config.frontend.url = frontendUrl.origin;
 
-  // Validate embedding dimensions.
+  // Validate embedding dimensions for the selected provider.
+  const selectedEmbeddingConfig =
+    config.embeddings[config.embeddings.provider];
+
   if (
-    !Number.isInteger(config.embeddings.dimensions) ||
-    config.embeddings.dimensions <= 0
+    !Number.isInteger(selectedEmbeddingConfig.dimensions) ||
+    selectedEmbeddingConfig.dimensions <= 0
   ) {
     throw new Error(
-      "OLLAMA_EMBEDDING_DIMENSIONS must be a positive integer."
+      `${config.embeddings.provider.toUpperCase()}_EMBEDDING_DIMENSIONS must be a positive integer.`
     );
   }
 
@@ -164,22 +207,21 @@ export const validateConfig = () => {
   }
 
   // Validate logging level.
-const validLogLevels = [
-  "fatal",
-  "error",
-  "warn",
-  "info",
-  "debug",
-  "trace",
-  "silent"
-];
+  const validLogLevels = [
+    "fatal",
+    "error",
+    "warn",
+    "info",
+    "debug",
+    "trace",
+    "silent"
+  ];
 
-if (!validLogLevels.includes(config.logging.level)) {
-  throw new Error(
-    `LOG_LEVEL must be one of: ${validLogLevels.join(", ")}`
-  );
-}
-
+  if (!validLogLevels.includes(config.logging.level)) {
+    throw new Error(
+      `LOG_LEVEL must be one of: ${validLogLevels.join(", ")}`
+    );
+  }
 };
 
 export default config;

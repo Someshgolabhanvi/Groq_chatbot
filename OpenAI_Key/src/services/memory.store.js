@@ -16,22 +16,28 @@ const escapeRegex = (text) => {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 };
 
+
 const getEmbeddingUpdate = async (
   content,
   existingMemory = null
 ) => {
-  const embeddingModel = config.embeddings.model;
+  const embeddingProvider = config.embeddings.provider;
+  const providerConfig = config.embeddings[embeddingProvider];
+
+  const embeddingModel = providerConfig.model;
+  const embeddingDimensions = providerConfig.dimensions;
 
   const hasValidEmbedding =
     Array.isArray(existingMemory?.embedding) &&
-    existingMemory.embedding.length === config.embeddings.dimensions &&
+    existingMemory.embedding.length === embeddingDimensions &&
     existingMemory.embedding.every(Number.isFinite);
 
-  // Reuse the existing embedding if content and model are unchanged.
+  // Reuse only when content, provider and model are unchanged.
   if (
     existingMemory?.content === content &&
     hasValidEmbedding &&
-    existingMemory.embeddingModel === embeddingModel
+    existingMemory.embeddingModel === embeddingModel &&
+    existingMemory.embeddingProvider === embeddingProvider
   ) {
     return {
       set: {},
@@ -45,27 +51,32 @@ const getEmbeddingUpdate = async (
     return {
       set: {
         embedding,
-        embeddingModel
+        embeddingModel,
+        embeddingProvider
       },
       unset: {}
     };
   } catch (error) {
-    // Memory saving should continue even if Ollama is unavailable.
-   logger.warn(
-      getSafeErrorMetadata(error),
+    logger.warn(
+      {
+        ...getSafeErrorMetadata(error),
+        embeddingProvider,
+        embeddingModel
+      },
       "Memory embedding generation failed; continuing without embedding"
     );
 
-    // Remove any outdated embedding.
     return {
       set: {},
       unset: {
         embedding: 1,
-        embeddingModel: 1
+        embeddingModel: 1,
+        embeddingProvider: 1
       }
     };
   }
 };
+
 
 
 const getActiveMemoryFilter = (userId) => ({
@@ -124,6 +135,7 @@ export const listMemories = async (
 
 
 
+
 export const getMemories = async (
   userId,
   query,
@@ -142,9 +154,11 @@ export const getMemories = async (
     ? Math.min(Math.max(limit, 1), 20)
     : 5;
 
-  // Start embedding generation and keyword-candidate retrieval together.
-  // The keyword query does not depend on Ollama, so this removes avoidable
-  // serial waiting from the chat request path.
+  const embeddingProvider = config.embeddings.provider;
+  const providerConfig = config.embeddings[embeddingProvider];
+  const embeddingModel = providerConfig.model;
+
+  // Generate query embedding and retrieve keyword candidates in parallel.
   const embeddingPromise = generateEmbedding(normalizedQuery, { signal })
     .catch((error) => {
       if (!signal?.aborted) {
@@ -159,7 +173,9 @@ export const getMemories = async (
   const memoriesPromise = Memory.find(
     getActiveMemoryFilter(userId)
   )
-    .select("_id content category importance updatedAt createdAt memoryType expiresAt")
+    .select(
+      "_id content category importance updatedAt createdAt memoryType expiresAt"
+    )
     .maxTimeMS(10000)
     .lean();
 
@@ -170,8 +186,12 @@ export const getMemories = async (
 
   if (signal?.aborted) return [];
 
-  // Retrieve semantic matches from Atlas Vector Search.
-  let vectorScores = new Map();
+  if (!memories.length) {
+    return [];
+  }
+
+  // Primary semantic retrieval using Atlas Vector Search.
+  const vectorScores = new Map();
 
   if (queryEmbedding) {
     try {
@@ -184,7 +204,9 @@ export const getMemories = async (
             numCandidates: 100,
             limit: 50,
             filter: {
-              userId: new mongoose.Types.ObjectId(String(userId))
+              userId: new mongoose.Types.ObjectId(String(userId)),
+              embeddingProvider: { $eq: embeddingProvider },
+              embeddingModel: { $eq: embeddingModel }
             }
           }
         },
@@ -198,27 +220,94 @@ export const getMemories = async (
         }
       ]).option({ maxTimeMS: 5000 });
 
-      vectorScores = new Map(
-        vectorResults.map((item) => [
-          String(item._id),
-          item.score
-        ])
-      );
+      for (const item of vectorResults) {
+        vectorScores.set(String(item._id), item.score);
+      }
     } catch (error) {
       logger.error(
         getSafeErrorMetadata(error),
         "Vector memory search failed"
       );
     }
+
+    if (signal?.aborted) return [];
+
+    // Fallback for recently saved memories not yet indexed by Atlas.
+    try {
+      const recentMemories = await Memory.collection
+        .find({
+          ...getActiveMemoryFilter(userId),
+          embeddingProvider,
+          embeddingModel
+        })
+        .project({
+          _id: 1,
+          embedding: 1
+        })
+        .sort({ updatedAt: -1 })
+        .limit(50)
+        .toArray();
+
+      const cosineSimilarity = (a, b) => {
+        if (
+          !Array.isArray(a) ||
+          !Array.isArray(b) ||
+          a.length !== b.length
+        ) {
+          return 0;
+        }
+
+        let dotProduct = 0;
+        let magnitudeA = 0;
+        let magnitudeB = 0;
+
+        for (let i = 0; i < a.length; i++) {
+          dotProduct += a[i] * b[i];
+          magnitudeA += a[i] * a[i];
+          magnitudeB += b[i] * b[i];
+        }
+
+        const denominator =
+          Math.sqrt(magnitudeA) * Math.sqrt(magnitudeB);
+
+        if (!denominator) return 0;
+
+        const cosine = dotProduct / denominator;
+
+        // Convert cosine similarity to the Atlas score scale.
+        return (Math.max(-1, Math.min(1, cosine)) + 1) / 2;
+      };
+
+      for (const memory of recentMemories) {
+        const id = String(memory._id);
+
+        // Preserve Atlas scores when available.
+        if (vectorScores.has(id)) continue;
+
+        if (
+          !Array.isArray(memory.embedding) ||
+          memory.embedding.length !== queryEmbedding.length ||
+          !memory.embedding.every(Number.isFinite)
+        ) {
+          continue;
+        }
+
+        vectorScores.set(
+          id,
+          cosineSimilarity(queryEmbedding, memory.embedding)
+        );
+      }
+    } catch (error) {
+      logger.warn(
+        getSafeErrorMetadata(error),
+        "Recent memory vector fallback failed"
+      );
+    }
   }
 
-  // The parallel keyword query selects only fields used by scoring and
-  // excludes 768-dimensional vectors, reducing network and heap usage.
-  if (!memories.length) {
-    return [];
-  }
+  if (signal?.aborted) return [];
 
-  // 4. Extract meaningful keywords.
+  // Extract meaningful keywords.
   const stopWords = new Set([
     "the", "is", "are", "was", "were",
     "what", "when", "where", "which",
@@ -248,7 +337,7 @@ export const getMemories = async (
     ...new Set(getKeywords(normalizedQuery))
   ];
 
-  // 5. Calculate hybrid relevance scores.
+  // Calculate hybrid relevance scores.
   const importanceScores = {
     high: 6,
     medium: 4,
@@ -282,18 +371,13 @@ export const getMemories = async (
       memory.updatedAt || memory.createdAt
     ).getTime();
 
-    const ageInMs = Math.max(
-      0,
-      now - memoryDate
-    );
+    const ageInMs = Math.max(0, now - memoryDate);
 
     const recencyScore = Math.max(
       0,
       1 - ageInMs / THIRTY_DAYS
     );
 
-    // Combine keyword relevance, semantic similarity,
-    // importance, and recency.
     const priorityScore =
       relevanceScore * 50 +
       semanticScore * 100 +
@@ -309,7 +393,7 @@ export const getMemories = async (
     };
   });
 
-  // 6. Keep memories matching either retrieval method.
+  // Return memories matching either retrieval method.
   return scoredMemories
     .filter(
       (memory) =>
@@ -331,6 +415,7 @@ export const getMemories = async (
       ...memory
     }) => memory);
 };
+
 
 
 const getDefaultImportance = (category, memoryType) => {
@@ -426,14 +511,13 @@ export const saveMemory = async (
     };
 
     const existingMemory = await Memory.findOne(filter)
-      .select("content embedding embeddingModel")
+      .select("content embedding embeddingModel embeddingProvider")
       .lean();
 
-    const embeddingUpdate = await getEmbeddingUpdate(
-      normalizedContent,
-      existingMemory
-    );
-
+      const embeddingUpdate = await getEmbeddingUpdate(
+        normalizedContent,
+        existingMemory
+      );
     const update = {
       $set: {
         ...memoryFields,
@@ -483,7 +567,7 @@ export const saveMemory = async (
   };
 
   const existingMemory = await Memory.findOne(filter)
-    .select("content embedding embeddingModel")
+    .select("content embedding embeddingModel embeddingProvider")
     .lean();
 
   const embeddingUpdate = await getEmbeddingUpdate(
@@ -628,7 +712,7 @@ export const updateMemoryByCategory = async (
       userId,
       memoryKey
     })
-      .select("_id content embedding embeddingModel")
+      .select("_id content embedding embeddingModel embeddingProvider")
       .limit(2)
       .lean();
   }
@@ -639,7 +723,7 @@ export const updateMemoryByCategory = async (
       userId,
       category
     })
-      .select("_id content embedding embeddingModel")
+      .select("_id content embedding embeddingModel embeddingProvider")
       .limit(2)
       .lean();
   }
@@ -658,7 +742,7 @@ export const updateMemoryByCategory = async (
           /\b\d+(?:\.\d+)?\s*(?:years?|yrs?)\b.*\b(?:experience|exp)\b|\b(?:experience|exp)\b.*\b\d+(?:\.\d+)?\s*(?:years?|yrs?)\b/i
       }
     })
-      .select("_id content embedding embeddingModel")
+      .select("_id content embedding embeddingModel embeddingProvider")
       .limit(2)
       .lean();
   }
@@ -731,7 +815,7 @@ export const replaceMemoryValue = async (
       $options: "i"
     }
   })
-    .select("_id content embedding embeddingModel")
+    .select("_id content embedding embeddingModel embeddingProvider")
     .limit(2)
     .lean();
 

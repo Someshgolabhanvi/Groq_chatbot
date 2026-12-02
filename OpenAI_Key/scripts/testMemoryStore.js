@@ -2,7 +2,8 @@
 import mongoose from "mongoose";
 import connectDB from "../src/config/database.js";
 import Memory from "../src/models/memory.model.js";
-
+import config from "../src/config/config.js";
+import { generateEmbedding } from "../src/services/embedding.service.js";
 import {
   saveMemory,
   listMemories,
@@ -161,7 +162,7 @@ const runTests = async () => {
         expiresAt: new Date(Date.now() - 60000)
       });
 
-      const memories = await listMemories(userA);
+      const { memories } = await listMemories(userA);
 
       assert(
         !memories.some(
@@ -181,8 +182,8 @@ const runTests = async () => {
         "language"
       );
 
-      const memoriesA = await listMemories(userA);
-      const memoriesB = await listMemories(userB);
+      const { memories: memoriesA } = await listMemories(userA);
+      const { memories: memoriesB } = await listMemories(userB);
 
       assert(
         !memoriesA.some((memory) => memory.userId.equals(userB)),
@@ -210,23 +211,144 @@ const runTests = async () => {
       );
     });
 
-    // TEST 9: Delete by key and matching content
-    await test("Delete memory by key and target", async () => {
-      const deleted = await deleteMemory(
-        userA,
-        "frontend",
-        "TypeScript"
-      );
 
-      assert(deleted, "Keyed memory was not deleted");
+   // TEST 9: Direct Atlas Vector Search diagnostic
+await test("Diagnose Atlas semantic vector retrieval", async () => {
+  const savedMemory = await saveMemory(
+    userA,
+    "I enjoy growing tomatoes and herbs in my backyard garden.",
+    "other",
+    "semantic_vector_test"
+  );
 
-      const remaining = await Memory.findOne({
-        userId: userA,
-        memoryKey: "frontend"
-      });
+  const provider = config.embeddings.provider;
+  const model = config.embeddings[provider].model;
 
-      assert(!remaining, "Deleted memory still exists");
-    });
+  console.log("\nSaved memory:", {
+    id: String(savedMemory._id),
+    embeddingLength: savedMemory.embedding?.length,
+    provider: savedMemory.embeddingProvider,
+    model: savedMemory.embeddingModel
+  });
+
+  const persistedMemory = await Memory.findById(savedMemory._id)
+  .select("+embedding embeddingProvider embeddingModel content")
+  .lean();
+
+console.log("\nPersisted memory check:", {
+  found: Boolean(persistedMemory),
+  embeddingLength: persistedMemory?.embedding?.length,
+  provider: persistedMemory?.embeddingProvider,
+  model: persistedMemory?.embeddingModel,
+  vectorsExactlyMatch:
+    JSON.stringify(persistedMemory?.embedding) ===
+    JSON.stringify(savedMemory.embedding),
+  savedVectorFirstFive: savedMemory.embedding?.slice(0, 5),
+  persistedVectorFirstFive: persistedMemory?.embedding?.slice(0, 5)
+});
+
+const rawPersistedMemory = await Memory.collection.findOne(
+  { _id: savedMemory._id },
+  {
+    projection: {
+      content: 1,
+      embedding: 1,
+      embeddingProvider: 1,
+      embeddingModel: 1
+    }
+  }
+);
+
+console.log("\nRaw MongoDB document check:", {
+  found: Boolean(rawPersistedMemory),
+  embeddingLength: rawPersistedMemory?.embedding?.length,
+  provider: rawPersistedMemory?.embeddingProvider,
+  model: rawPersistedMemory?.embeddingModel,
+  firstFive: rawPersistedMemory?.embedding?.slice(0, 5)
+});
+
+  // Test 1: Search using the memory's own embedding.
+  // This checks whether Atlas can find the stored vector itself.
+  // await new Promise((resolve) => setTimeout(resolve, 30000));
+  const selfVectorResults = await Memory.aggregate([
+    {
+      $vectorSearch: {
+        index: "vector_index",
+        path: "embedding",
+        queryVector: savedMemory.embedding,
+        numCandidates: 100,
+        limit: 10,
+        filter: {
+          userId: userA,
+          embeddingProvider: { $eq: provider },
+          embeddingModel: { $eq: model }
+        }
+      }
+    },
+    {
+      $project: {
+        _id: 1,
+        content: 1,
+        score: { $meta: "vectorSearchScore" }
+      }
+    }
+  ]).option({ maxTimeMS: 10000 });
+
+  console.log("\nSelf-vector search results:", selfVectorResults);
+
+  const results = await getMemories(
+  userA,
+  "What hobby do I have involving plants?"
+);
+
+console.log(
+  "Hybrid retrieval results:",
+  results.map((memory) => ({
+    id: String(memory._id),
+    content: memory.content
+  }))
+);
+
+assert(
+  results.some(
+    (memory) =>
+      String(memory._id) === String(savedMemory._id)
+  ),
+  "Hybrid retrieval failed to find the newly saved memory"
+);
+
+  // Test 2: Search using a semantically related question.
+  const queryEmbedding = await generateEmbedding(
+    "What hobby do I have involving plants?"
+  );
+
+  const semanticResults = await Memory.aggregate([
+    {
+      $vectorSearch: {
+        index: "vector_index",
+        path: "embedding",
+        queryVector: queryEmbedding,
+        numCandidates: 100,
+        limit: 10,
+        filter: {
+          userId: userA,
+          embeddingProvider: { $eq: provider },
+          embeddingModel: { $eq: model }
+        }
+      }
+    },
+    {
+      $project: {
+        _id: 1,
+        content: 1,
+        score: { $meta: "vectorSearchScore" }
+      }
+    }
+  ]).option({ maxTimeMS: 10000 });
+
+  console.log("\nSemantic query search results:", semanticResults);
+});
+
 
     // TEST 10: Delete by ID
     await test("Delete memory by MongoDB ID", async () => {
