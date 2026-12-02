@@ -2,7 +2,8 @@
 import {
   saveMemory,
   updateMemoryByCategory,
-  deleteMemoryByContent
+  deleteMemoryByContent,
+  replaceMemoryValue
 } from "./memory.store.js";
 
 const clean = (value) =>
@@ -183,6 +184,74 @@ export const processMemoryCorrection = async (userId, message) => {
       message: result
         ? `Updated your profession to ${profession}.`
         : "I couldn't update your profession. Please try again."
+    };
+  }
+
+  // 6. Correct an existing project detail or codename.
+  // Example:
+  // Remember that my test project codename is VectorGamma instead of VectorAlpha.
+  match = text.match(
+    /^(?:remember that\s+)?my\s+(.{2,80}?)\s+is\s+(.{2,60}?)\s+instead of\s+(.{2,60})[.!?]*$/i
+  );
+
+  if (match) {
+    const subject = clean(match[1]);
+    const newValue = clean(match[2]);
+    const oldValue = clean(match[3]);
+
+    const result = await replaceMemoryValue(
+      userId,
+      oldValue,
+      newValue
+    );
+
+    if (result?.ambiguous) {
+      return {
+        handled: true,
+        action: "clarification",
+        message: `I found multiple memories containing ${oldValue}. Which one should I update?`
+      };
+    }
+
+    return {
+      handled: true,
+      action: result ? "update" : "not_found",
+      updated: Boolean(result),
+      message: result
+        ? `Updated ${subject} from ${oldValue} to ${newValue}.`
+        : `I couldn't find an existing memory containing ${oldValue}.`
+    };
+  }
+
+    // 7. Forget an existing memory.
+  // Examples:
+  // Forget my sample deployment environment.
+  // Forget my testing project codename.
+  // Delete my project details.
+  match = text.match(
+    /^(?:please\s+)?(?:forget|delete|remove)\s+(?:my\s+)?(.{2,150}?)[.!?]*$/i
+  );
+
+  if (match) {
+    const target = clean(match[1]);
+
+    const result = await deleteMemoryByContent(userId, target);
+
+    if (result?.ambiguous) {
+      return {
+        handled: true,
+        action: "clarification",
+        message: `I found multiple memories matching "${target}". Which one would you like me to forget?`
+      };
+    }
+
+    return {
+      handled: true,
+      action: "delete",
+      updated: Boolean(result),
+      message: result
+        ? `I've removed the memory about ${target}.`
+        : `I couldn't find a memory matching "${target}".`
     };
   }
 

@@ -1,12 +1,12 @@
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import Sidebar from "../components/Sidebar";
 import ChatMessage from "../components/ChatMessage";
 import ChatInput from "../components/ChatInput";
 
 import { useChat } from "../hooks/useChat";
-import { useAuth } from "../context/AuthContext";
+import { useAuth } from "../context/useAuth";
 
 import type { Theme } from "../App";
 
@@ -30,6 +30,7 @@ const ChatPage = ({ theme, onToggleTheme }: ChatPageProps) => {
     startNewChat,
     selectConversation,
     sendMessage,
+    editMessage,
     renameConversation,
     deleteConversation,
     stopGeneration,
@@ -43,20 +44,70 @@ const ChatPage = ({ theme, onToggleTheme }: ChatPageProps) => {
 
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
+  const [draftMessage, setDraftMessage] = useState("");
+  const [editingMessageIndex, setEditingMessageIndex] = useState<number | null>(null);
+
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({
-      behavior: "smooth",
+      behavior: streamingMessage ? "auto" : "smooth",
       block: "end"
     });
-  }, [messages, sending]);
+  }, [messages, sending, streamingMessage]);
+
+  const handleEditMessage = (index: number) => {
+    const selectedMessage = messages[index];
+
+    if (!selectedMessage || selectedMessage.role !== "user") {
+      return;
+    }
+
+    setDraftMessage(selectedMessage.content);
+    setEditingMessageIndex(index);
+  };
+
+  const handleCancelEdit = () => {
+    setDraftMessage("");
+    setEditingMessageIndex(null);
+  };
+
+  const handleSendMessage = async (content: string) => {
+    const trimmedMessage = content.trim();
+
+    if (!trimmedMessage || sending) {
+      return;
+    }
+
+    if (editingMessageIndex !== null) {
+      const messageIndex = editingMessageIndex;
+
+      setEditingMessageIndex(null);
+      setDraftMessage("");
+
+      await editMessage(trimmedMessage, messageIndex);
+      return;
+    }
+
+    await sendMessage(trimmedMessage);
+    setDraftMessage("");
+  };
+
+  const handleStartNewChat = () => {
+    handleCancelEdit();
+    startNewChat();
+  };
+
+  const handleSelectConversation = (id: string) => {
+    handleCancelEdit();
+    selectConversation(id);
+  };
 
   return (
     <div className="app-layout">
       <Sidebar
         conversations={conversations}
         activeConversationId={activeConversationId}
-        onNewChat={startNewChat}
-        onSelect={selectConversation}
+        onNewChat={handleStartNewChat}
+        onSelect={handleSelectConversation}
         onRename={renameConversation}
         onDelete={deleteConversation}
       />
@@ -170,6 +221,8 @@ const ChatPage = ({ theme, onToggleTheme }: ChatPageProps) => {
                   <ChatMessage
                     key={`${index}-${message.role}`}
                     message={message}
+                    messageIndex={index}
+                    onEdit={handleEditMessage}
                     streaming={
                       isLastMessage &&
                       message.role === "assistant" &&
@@ -225,10 +278,14 @@ const ChatPage = ({ theme, onToggleTheme }: ChatPageProps) => {
           )}
 
           <ChatInput
-            onSend={sendMessage}
+            onSend={handleSendMessage}
             disabled={loading}
             onStop={stopGeneration}
             sending={sending}
+            value={draftMessage}
+            onChange={setDraftMessage}
+            onCancelEdit={handleCancelEdit}
+            isEditing={editingMessageIndex !== null}
           />
 
           <p className="disclaimer">

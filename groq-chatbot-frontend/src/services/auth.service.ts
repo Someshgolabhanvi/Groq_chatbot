@@ -2,7 +2,8 @@
 import {
   apiRequest,
   publicAuthRequest,
-  getRefreshToken
+  getRefreshToken,
+  refreshAccessToken
 } from "./api";
 
 export interface AuthUser {
@@ -66,8 +67,6 @@ export const refreshSession = async () => {
   if (!refreshToken) {
     throw new Error("No refresh token found.");
   }
-
-  const { refreshAccessToken } = await import("./api");
 
   return refreshAccessToken();
 };

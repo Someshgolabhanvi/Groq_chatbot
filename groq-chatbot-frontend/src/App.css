@@ -5,7 +5,9 @@
 
 .app-layout {
   display: flex;
-  min-height: 100vh;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
   color: var(--text-primary);
   background: var(--page-bg);
 }
@@ -159,8 +161,10 @@
   display: flex;
   flex: 1;
   min-width: 0;
-  min-height: 100vh;
+  min-height: 0;
+  height: 100%;
   flex-direction: column;
+  overflow: hidden;
   background: var(--page-bg);
 }
 
@@ -417,10 +421,13 @@
 }
 
 /* Chat input */
-
 .chat-footer {
+  flex-shrink: 0;
+  position: relative;
+  z-index: 2;
   padding: 12px 24px 17px;
   background: var(--page-bg);
+  border-top: 1px solid var(--border);
 }
 
 .input-wrapper {
@@ -832,10 +839,12 @@
     display: none;
   }
 
-  .chat-main {
-    min-height: 65vh;
-    min-height: 65dvh;
-  }
+.chat-main {
+  flex: 1;
+  min-height: 0;
+  height: auto;
+  overflow: hidden;
+}
 
   .chat-header {
     min-height: 65px;
@@ -956,3 +965,142 @@
     display: none;
   }
 }
+
+
+/* Message action buttons */
+
+.message-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  min-height: 30px;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.18s ease, visibility 0.18s ease;
+}
+
+.message-row:hover .message-actions,
+.message-row:focus-within .message-actions {
+  opacity: 1;
+  visibility: visible;
+}
+
+.message-action-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: background 0.18s ease, color 0.18s ease;
+}
+
+.message-action-button:hover {
+  background: var(--hover-background);
+  color: var(--text-primary);
+}
+
+.message-action-button:focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 2px;
+}
+
+/* Editing message indicator */
+
+.editing-message-indicator {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 42px;
+  box-sizing: border-box;
+  padding: 8px 14px;
+  margin-bottom: 10px;
+  gap: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--page-bg);
+  color: var(--text-primary);
+}
+
+.editing-message-indicator > span {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  gap: 7px;
+  white-space: nowrap;
+}
+
+.editing-message-indicator > span::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--accent-color);
+}
+
+.editing-message-indicator > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-left: auto;
+  padding: 5px 8px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.editing-message-indicator > button:hover {
+  color: var(--text-primary);
+}
+
+/* Mobile: no hover available */
+
+@media (hover: none) {
+  .message-actions {
+    opacity: 1;
+    visibility: visible;
+  }
+}
+
+
+
+/* P3-T6 accessibility and mobile refinements */
+.cancel-edit-button {
+  min-height: 34px;
+  margin-right: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-secondary);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.cancel-edit-button:hover { color: var(--text-primary); background: var(--surface-hover); }
+button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+@media (max-width: 600px) {
+  .app-layout { height: 100dvh; min-height: 0; }
+  .sidebar { max-height: 168px; min-height: 0; }
+  .conversation-list { max-height: 54px; }
+  .chat-header { gap: 8px; }
+  .user-actions { min-width: 0; }
+  .user-email { max-width: 28vw; }
+  .chat-content { overscroll-behavior: contain; }
+  .input-wrapper textarea { max-height: 140px; }
+  .error-message { align-items: flex-start; flex-wrap: wrap; }
+}
+

@@ -25,7 +25,10 @@ const userSchema = new mongoose.Schema(
       required: [true, "Password is required"],
       select: false
     },
-
+    passwordChangedAt: {
+      type: Date,
+      default: null
+    },
     emailVerified: {
       type: Boolean,
       default: false

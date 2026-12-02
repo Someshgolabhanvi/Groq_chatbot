@@ -6,6 +6,10 @@ import {
   deleteAllMemories
 } from "../services/memory.store.js";
 
+import logger, {
+  getSafeErrorMetadata
+} from "../utils/logger.js";
+
 const ALLOWED_CATEGORIES = [
   "personal",
   "profession",
@@ -17,16 +21,55 @@ const ALLOWED_CATEGORIES = [
   "other"
 ];
 
+const parsePagination = (query, defaultLimit) => {
+  const page = query.page === undefined
+    ? 1
+    : Number(query.page);
+
+  const limit = query.limit === undefined
+    ? defaultLimit
+    : Number(query.limit);
+
+  if (
+    !Number.isSafeInteger(page) ||
+    page < 1 ||
+    page > 10000 ||
+    !Number.isSafeInteger(limit) ||
+    limit < 1 ||
+    limit > 100
+  ) {
+    return null;
+  }
+
+  return { page, limit };
+};
+
 export const handleGetMemories = async (req, res) => {
   try {
-    const memories = await listMemories(req.user.id);
+    const pagination = parsePagination(req.query, 50);
+
+    if (!pagination) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid pagination parameters."
+      });
+    }
+
+    const result = await listMemories(
+      req.user.id,
+      pagination
+    );
 
     return res.status(200).json({
       success: true,
-      memories
+      memories: result.memories,
+      pagination: result.pagination
     });
   } catch (error) {
-    console.error("Get memories error:", error.message);
+    logger.error(
+      getSafeErrorMetadata(error),
+      "Get memories failed"
+    );
 
     return res.status(500).json({
       success: false,
@@ -86,7 +129,10 @@ export const handleCreateMemory = async (req, res) => {
       memory
     });
   } catch (error) {
-    console.error("Create memory error:", error.message);
+    logger.error(
+      getSafeErrorMetadata(error),
+      "Create memory failed"
+    );
 
     return res.status(500).json({
       success: false,
@@ -114,7 +160,10 @@ export const handleDeleteMemory = async (req, res) => {
       message: "Memory deleted successfully."
     });
   } catch (error) {
-    console.error("Delete memory error:", error.message);
+    logger.error(
+      getSafeErrorMetadata(error),
+      "Delete memory failed"
+    );
 
     return res.status(500).json({
       success: false,
@@ -132,7 +181,10 @@ export const handleDeleteAllMemories = async (req, res) => {
       message: "All memories deleted successfully."
     });
   } catch (error) {
-    console.error("Delete all memories error:", error.message);
+    logger.error(
+      getSafeErrorMetadata(error),
+      "Delete all memories failed"
+    );
 
     return res.status(500).json({
       success: false,

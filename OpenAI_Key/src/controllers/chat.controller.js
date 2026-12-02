@@ -1,4 +1,7 @@
 import { randomUUID } from "node:crypto";
+import logger, {
+  getSafeErrorMetadata
+} from "../utils/logger.js";
 
 import generateAIResponse from "../services/chat.service.js";
 import { generateAIResponseStream } from "../services/chat.service.js";
@@ -20,6 +23,12 @@ import {
 import {
   processMemoryCorrection
 } from "../services/memoryCorrection.service.js";
+
+import {
+  trimMessagesToTokenBudget
+} from "../utils/token.utils.js";
+
+import { getGroqUserError } from "../utils/groqError.utils.js";
 
 
 const buildSystemPrompt = (memories) => {
@@ -78,6 +87,7 @@ ${memoryText}
 
 // Only save clear, explicit statements.
 // Do not automatically store every message as a memory.
+
 
 export const handleChat = async (req, res) => {
   try {
@@ -152,8 +162,6 @@ export const handleChat = async (req, res) => {
         normalizedMessage,
         extractExplicitMemory
       );
-
-      console.log("Extracted memories:", extractedMemories);
     }
 
     // ---------------------------------------------
@@ -169,9 +177,6 @@ export const handleChat = async (req, res) => {
     // 4. PREPARE CONVERSATION HISTORY
     // ---------------------------------------------
 
-    // Keep only the latest 8 conversation messages.
-    // This prevents the prompt from growing indefinitely.
-
     const history = conversation.messages
       .filter((item) => item.role !== "system")
       .slice(-8);
@@ -182,38 +187,65 @@ export const handleChat = async (req, res) => {
 
     const systemPrompt = buildSystemPrompt(memories);
 
-    const updatedMessages = [
-      {
-        role: "system",
-        content: memoryCorrection.handled
-          ? `${systemPrompt}
+    const systemMessage = {
+      role: "system",
+      content: memoryCorrection.handled
+        ? `${systemPrompt}
 
 Memory operation result: ${memoryCorrection.message}
 
 Respond naturally based on this result.
 Do not claim an operation succeeded unless it actually succeeded.`
-          : systemPrompt
-      },
-      ...history,
-      userMessage
-    ];
+        : systemPrompt
+    };
 
     // ---------------------------------------------
-    // 6. GENERATE AI RESPONSE
+    // 6. TOKEN-BASED CONTEXT MANAGEMENT
     // ---------------------------------------------
 
-    const result = await generateAIResponse(updatedMessages);
+    const contextResult = trimMessagesToTokenBudget({
+      systemMessage,
+      history,
+      userMessage,
+      maxInputTokens: 6000
+    });
+
+    if (contextResult.budgetExceeded) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "Your message and system context exceed the available token budget. Please shorten your message."
+      });
+    }
+
+    const messagesForAI = contextResult.messages;
+
+    logger.debug("Context token usage:", {
+      estimatedTokens: contextResult.estimatedTokens,
+      historyMessagesKept: contextResult.historyMessagesKept,
+      historyMessagesAvailable: history.length
+    });
+
+    // ---------------------------------------------
+    // 7. GENERATE AI RESPONSE
+    // ---------------------------------------------
+
+    const result = await generateAIResponse(messagesForAI);
 
     const assistantMessage = {
       role: "assistant",
       content: result.response
     };
 
-    updatedMessages.push(assistantMessage);
+    // ---------------------------------------------
+    // 8. SAVE FULL CONVERSATION HISTORY
+    // ---------------------------------------------
 
-    // ---------------------------------------------
-    // 7. SAVE CONVERSATION
-    // ---------------------------------------------
+    const updatedMessages = [
+      ...history,
+      userMessage,
+      assistantMessage
+    ];
 
     const title =
       conversation.title === "New chat"
@@ -228,7 +260,7 @@ Do not claim an operation succeeded unless it actually succeeded.`
     );
 
     // ---------------------------------------------
-    // 8. SEND RESPONSE
+    // 9. SEND RESPONSE
     // ---------------------------------------------
 
     return res.status(200).json({
@@ -240,7 +272,10 @@ Do not claim an operation succeeded unless it actually succeeded.`
     });
 
   } catch (error) {
-    console.error("Chat controller error:", error.message);
+    logger.error(
+      getSafeErrorMetadata(error),
+      "Chat controller failed"
+    );
 
     return res.status(500).json({
       success: false,
@@ -248,6 +283,7 @@ Do not claim an operation succeeded unless it actually succeeded.`
     });
   }
 };
+
 
 const formatMemoriesForPrompt = (memories = []) => {
   if (!memories.length) {
@@ -301,9 +337,6 @@ ${memoryText}
 
 
 
-
-
-
 export const handleChatStream = async (req, res) => {
   const abortController = new AbortController();
 
@@ -316,13 +349,47 @@ export const handleChatStream = async (req, res) => {
 
   let memoryCorrection = { handled: false };
 
-  const sendEvent = (eventName, data) => {
-    if (res.writableEnded || res.destroyed) {
-      return;
+  // Write each SSE event as one frame and respect Node's writable
+  // backpressure. This prevents slow clients from causing an unbounded
+  // response buffer while the upstream model keeps generating tokens.
+  const sendEvent = async (eventName, data) => {
+    if (res.writableEnded || res.destroyed || clientDisconnected) {
+      return false;
     }
 
-    res.write(`event: ${eventName}\n`);
-    res.write(`data: ${JSON.stringify(data)}\n\n`);
+    const frame =
+      `event: ${eventName}\n` +
+      `data: ${JSON.stringify(data)}\n\n`;
+
+    if (res.write(frame)) {
+      return true;
+    }
+
+    return new Promise((resolve) => {
+      const cleanup = () => {
+        res.removeListener("drain", onDrain);
+        res.removeListener("close", onClose);
+        res.removeListener("error", onError);
+      };
+
+      const finish = (writable) => {
+        cleanup();
+        resolve(writable && !clientDisconnected && !res.destroyed);
+      };
+
+      const onDrain = () => finish(true);
+      const onClose = () => finish(false);
+      const onError = () => finish(false);
+
+      res.once("drain", onDrain);
+      res.once("close", onClose);
+      res.once("error", onError);
+
+      // Cover a close that happened between write() and listener setup.
+      if (res.destroyed || clientDisconnected) {
+        finish(false);
+      }
+    });
   };
 
   res.on("close", () => {
@@ -336,7 +403,8 @@ export const handleChatStream = async (req, res) => {
     const {
       message,
       conversationId,
-      action = "send"
+      action = "send",
+      editMessageIndex
     } = req.body || {};
 
     // ---------------------------------------------
@@ -364,11 +432,19 @@ export const handleChatStream = async (req, res) => {
       });
     }
 
-    if (!["send", "regenerate", "continue"].includes(action)) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid generation action."
-      });
+    if (!["send", "regenerate", "continue", "edit"].includes(action)) {
+      if (
+          action === "edit" &&
+          (
+            !Number.isInteger(editMessageIndex) ||
+            editMessageIndex < 0
+          )
+        ) {
+          return res.status(400).json({
+            success: false,
+            message: "Invalid message index."
+          });
+        }
     }
 
     // ---------------------------------------------
@@ -417,17 +493,14 @@ export const handleChatStream = async (req, res) => {
     // EXPLICIT MEMORY EXTRACTION
     // ---------------------------------------------
 
-    
-  if (action === "send" && !memoryCorrection.handled) {
-    const extractedMemories = await persistExtractedMemories(
-      req.user.id,
-      message,
-      extractStreamingMemory
-    );
+    if (action === "send" && !memoryCorrection.handled) {
+      const extractedMemories = await persistExtractedMemories(
+        req.user.id,
+        message,
+        extractStreamingMemory
+      );
 
-    console.log("Extracted memories:", extractedMemories);
-  }
-
+    }
 
     // ---------------------------------------------
     // MEMORY RETRIEVAL
@@ -438,14 +511,21 @@ export const handleChatStream = async (req, res) => {
       .find((item) => item.role === "user");
 
     const memoryQuery =
-      action === "send"
+      action === "send" || action === "edit"
         ? message.trim()
         : lastUserMessage?.content || message.trim();
 
     const memories = await getMemories(
       req.user.id,
-      memoryQuery
+      memoryQuery,
+      5,
+      { signal: abortController.signal }
     );
+
+    // The browser may have disconnected while Ollama or Atlas was working.
+    if (clientDisconnected || abortController.signal.aborted) {
+      return;
+    }
 
     // ---------------------------------------------
     // SYSTEM MESSAGE
@@ -512,6 +592,38 @@ The backend has already processed this memory operation.`
       messagesForAI = [
         ...updatedMessages
       ];
+      // ---------------------------------------------
+      // EDIT EXISTING USER MESSAGE
+      // ---------------------------------------------
+
+      } else if (action === "edit") {
+        const targetMessage = history[editMessageIndex];
+
+        if (targetMessage?.role !== "user") {
+          return res.status(400).json({
+            success: false,
+            message: "The selected message cannot be edited."
+          });
+        }
+
+        // Keep messages before the edited message.
+        // Remove the edited message and everything after it.
+        history.splice(editMessageIndex);
+
+        // Add the updated user message.
+        history.push({
+          role: "user",
+          content: message.trim()
+        });
+
+        updatedMessages = [
+          systemMessage,
+          ...history
+        ];
+
+        messagesForAI = [
+          ...updatedMessages
+        ];
 
     // ---------------------------------------------
     // CONTINUE
@@ -566,10 +678,13 @@ The backend has already processed this memory operation.`
         : "";
 
     title =
-      action === "send" &&
-      (!existingTitle || existingTitle === "New chat")
+      (
+        action === "send" ||
+        (action === "edit" && editMessageIndex === 0)
+      ) &&
+      (!existingTitle || existingTitle === "New chat" || editMessageIndex === 0)
         ? message.trim().slice(0, 50)
-        : existingTitle || "New chat";
+    : existingTitle || "New chat";
 
     // ---------------------------------------------
     // CONFIGURE SSE RESPONSE
@@ -586,11 +701,12 @@ The backend has already processed this memory operation.`
 
     res.flushHeaders();
 
-    sendEvent("start", {
+    await sendEvent("start", {
       conversationId: activeConversationId,
       isNewConversation,
       action
     });
+    
 
     // ---------------------------------------------
     // CONVERSATION SUMMARIZATION
@@ -599,10 +715,15 @@ The backend has already processed this memory operation.`
     const SUMMARY_THRESHOLD = 10;
     const RECENT_MESSAGES_COUNT = 6;
 
-    let updatedSummary = conversation.summary || "";
+    let updatedSummary =
+      action === "edit"
+        ? ""
+        : conversation.summary || "";
 
     let summarizedMessageCount =
-      conversation.summarizedMessageCount || 0;
+      action === "edit"
+        ? 0
+        : conversation.summarizedMessageCount || 0;
 
     const systemMessageForAI = updatedMessages[0];
 
@@ -628,22 +749,31 @@ The backend has already processed this memory operation.`
           );
 
         if (messagesToSummarize.length > 0) {
-          updatedSummary = await summarizeConversation(
-            messagesToSummarize,
-            updatedSummary
-          );
+          try {
+            const newSummary = await summarizeConversation(
+              messagesToSummarize,
+              updatedSummary
+            );
 
-          summarizedMessageCount +=
-            messagesToSummarize.length;
+            if (newSummary) {
+              updatedSummary = newSummary;
 
-          console.log(
-            "Conversation summarized successfully."
-          );
+              summarizedMessageCount +=
+                messagesToSummarize.length;
 
-          console.log(
-            "Messages included in summary:",
-            summarizedMessageCount
-          );
+              logger.info(
+                {
+                  summarizedMessageCount
+                },
+                "Conversation summarized successfully"
+              );
+            }
+          } catch (error) {
+            logger.warn(
+              getSafeErrorMetadata(error),
+              "Summarization failed; continuing with existing conversation context"
+            );
+          }
         }
       }
     }
@@ -674,6 +804,39 @@ The backend has already processed this memory operation.`
     ];
 
     // ---------------------------------------------
+    // TOKEN-BASED CONTEXT MANAGEMENT
+    // ---------------------------------------------
+
+    const historyMessagesAvailable = Math.max(
+      messagesForAI.length - 2,
+      0
+    );
+
+    const contextResult = trimMessagesToTokenBudget({
+      systemMessage: messagesForAI[0],
+      history: messagesForAI.slice(1, -1),
+      userMessage: messagesForAI[messagesForAI.length - 1],
+      maxInputTokens: 6000
+    });
+
+    if (contextResult.budgetExceeded) {
+      await sendEvent("error", {
+        message:
+          "Your message and system context exceed the available token budget. Please shorten your message."
+      });
+
+      return res.end();
+    }
+
+    messagesForAI = contextResult.messages;
+
+    logger.debug("Streaming context token usage:", {
+      estimatedTokens: contextResult.estimatedTokens,
+      historyMessagesKept: contextResult.historyMessagesKept,
+      historyMessagesAvailable
+    });
+
+    // ---------------------------------------------
     // GENERATE AND STREAM RESPONSE
     // ---------------------------------------------
 
@@ -685,7 +848,7 @@ The backend has already processed this memory operation.`
 
       fullResponse = memoryCorrection.message;
 
-      sendEvent("chunk", {
+      await sendEvent("chunk", {
         content: fullResponse
       });
 
@@ -699,10 +862,10 @@ The backend has already processed this memory operation.`
 
       result = await generateAIResponseStream(
         messagesForAI,
-        (chunk) => {
+        async (chunk) => {
           fullResponse += chunk;
 
-          sendEvent("chunk", {
+          await sendEvent("chunk", {
             content: chunk
           });
         },
@@ -716,46 +879,46 @@ The backend has already processed this memory operation.`
     const generatedResponse =
       result?.response ?? fullResponse;
 
-      // ---------------------------------------------
-// VALIDATE GENERATED RESPONSE
-// ---------------------------------------------
+    // ---------------------------------------------
+    // VALIDATE GENERATED RESPONSE
+    // ---------------------------------------------
 
-const normalizedResponse =
-  typeof generatedResponse === "string"
-    ? generatedResponse.trim()
-    : "";
+    const normalizedResponse =
+      typeof generatedResponse === "string"
+        ? generatedResponse.trim()
+        : "";
 
-if (!normalizedResponse) {
-  throw new Error(
-    "AI generated an empty response. Conversation was not saved."
-  );
-}
+    if (!normalizedResponse) {
+      throw new Error(
+        "AI generated an empty response. Conversation was not saved."
+      );
+    }
 
     // ---------------------------------------------
     // UPDATE ASSISTANT RESPONSE
     // ---------------------------------------------
 
     if (action === "continue") {
-  const lastIndex = updatedMessages.length - 1;
+      const lastIndex = updatedMessages.length - 1;
 
-  const combinedResponse =
-    existingPartialResponse + generatedResponse;
+      const combinedResponse =
+        existingPartialResponse + generatedResponse;
 
-  if (!combinedResponse.trim()) {
-    throw new Error("Assistant response is empty.");
-  }
+      if (!combinedResponse.trim()) {
+        throw new Error("Assistant response is empty.");
+      }
 
-  updatedMessages[lastIndex] = {
-    ...updatedMessages[lastIndex],
-    content: combinedResponse
-  };
+      updatedMessages[lastIndex] = {
+        ...updatedMessages[lastIndex],
+        content: combinedResponse
+      };
 
-} else {
-  updatedMessages.push({
-    role: "assistant",
-    content: generatedResponse
-  });
-}
+    } else {
+      updatedMessages.push({
+        role: "assistant",
+        content: generatedResponse
+      });
+    }
 
     // ---------------------------------------------
     // SAVE CONVERSATION
@@ -797,7 +960,7 @@ if (!normalizedResponse) {
     // ---------------------------------------------
 
     if (!clientDisconnected) {
-      sendEvent("done", {
+      await sendEvent("done", {
         conversationId: activeConversationId,
         stopped: wasAborted
       });
@@ -805,25 +968,38 @@ if (!normalizedResponse) {
       res.end();
     }
 
-  } catch (error) {
-    console.error("Streaming controller error:", error);
+  } 
+catch (error) {
+    logger.error(
+    getSafeErrorMetadata(error),
+    "Streaming controller failed"
+  );
 
-    if (!clientDisconnected) {
-      if (!res.headersSent) {
-        return res.status(500).json({
-          success: false,
-          message: "Failed to generate AI response."
-        });
-      }
-
-      sendEvent("error", {
-        message: "Failed to generate AI response."
-      });
-
-      res.end();
+    // Do not send errors to a disconnected client.
+    if (clientDisconnected || res.destroyed) {
+      return;
     }
+
+    const groqError = getGroqUserError(error);
+
+    // Error occurred before SSE headers were sent.
+    if (!res.headersSent) {
+      return res.status(groqError.statusCode).json({
+        success: false,
+        message: groqError.message
+      });
+    }
+
+    // Error occurred after SSE streaming started.
+    await sendEvent("error", {
+      message: groqError.message
+    });
+
+    res.end();
   }
 };
+
+
 
 
 const cleanMemoryValue = (value) => {
@@ -876,8 +1052,7 @@ const calculateMemoryExpiry = (period, amount = null, unit = null) => {
 };
 
 
-
-const extractMemoryFromMessage = (message) => {
+export const extractMemoryFromMessage = (message) => {
   if (typeof message !== "string" || !message.trim()) {
     return [];
   }
@@ -1194,9 +1369,9 @@ const extractMemoryFromMessage = (message) => {
   }
 
   // Explicit remember request
-  match = text.match(
-    /^remember that (.{5,300})[.! ]*$/i
-  );
+ match = text.match(
+  /^(?:for this test,\s*)?remember that (.{5,300})[.! ]*$/i
+);
 
   if (match) {
     addMemory(
@@ -1223,7 +1398,7 @@ const extractStreamingMemory = (message) => {
 
 
 
-const persistExtractedMemories = async (
+export const persistExtractedMemories = async (
   userId,
   message,
   extractor

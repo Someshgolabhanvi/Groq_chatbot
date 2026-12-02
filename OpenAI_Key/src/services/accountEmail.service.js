@@ -1,6 +1,7 @@
 
 import { sendEmail } from "./email.service.js";
 import { generateActionToken } from "./accountAction.service.js";
+import config from "../config/config.js";
 
 const escapeHtml = (value = "") =>
   String(value).replace(/[&<>"']/g, (character) => ({
@@ -12,12 +13,12 @@ const escapeHtml = (value = "") =>
   })[character]);
 
 const getFrontendUrl = () =>
-  (process.env.FRONTEND_URL || "http://localhost:5173")
+  (config.frontend.url)
     .replace(/\/+$/, "");
 
 export const sendVerificationEmail = async (user) => {
   const expiresIn = Number(
-    process.env.EMAIL_VERIFICATION_EXPIRES_MINUTES || 30
+    config.email.verificationExpiresMinutes
   );
 
   const token = await generateActionToken({
@@ -49,7 +50,7 @@ export const sendVerificationEmail = async (user) => {
 
 export const sendPasswordResetEmail = async (user) => {
   const expiresIn = Number(
-    process.env.PASSWORD_RESET_EXPIRES_MINUTES || 15
+    config.email.passwordResetExpiresMinutes
   );
 
   const token = await generateActionToken({

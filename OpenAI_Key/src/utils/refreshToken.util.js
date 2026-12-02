@@ -1,8 +1,13 @@
+
 import jwt from "jsonwebtoken";
 import crypto from "crypto";
+import config from "../config/config.js";
+
+const JWT_ISSUER = "groq-chatbot-api";
+const JWT_AUDIENCE = "groq-chatbot-client";
 
 const getRefreshTokenSecret = () => {
-  const secret = process.env.JWT_REFRESH_SECRET;
+  const secret = config.jwt.refreshSecret;
 
   if (!secret) {
     throw new Error("JWT_REFRESH_SECRET is not configured");
@@ -17,19 +22,30 @@ export const generateRefreshToken = (userId, familyId) => {
     { familyId },
     getRefreshTokenSecret(),
     {
+      algorithm: "HS256",
       subject: userId.toString(),
       jwtid: crypto.randomUUID(),
-      expiresIn: process.env.JWT_REFRESH_EXPIRES_IN || "7d"
+      issuer: JWT_ISSUER,
+      audience: JWT_AUDIENCE,
+      expiresIn: config.jwt.refreshExpiresIn || "7d"
     }
   );
 };
 
-// Verify the refresh token's signature and expiration
+// Verify refresh token signature, algorithm, issuer, audience and expiration
 export const verifyRefreshToken = (token) => {
-  return jwt.verify(token, getRefreshTokenSecret());
+  return jwt.verify(
+    token,
+    getRefreshTokenSecret(),
+    {
+      algorithms: ["HS256"],
+      issuer: JWT_ISSUER,
+      audience: JWT_AUDIENCE
+    }
+  );
 };
 
-// Hash the refresh token before storing it in MongoDB
+// Hash refresh token before storing it in MongoDB
 export const hashRefreshToken = (token) => {
   return crypto
     .createHash("sha256")

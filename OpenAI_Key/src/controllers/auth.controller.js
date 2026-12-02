@@ -1,3 +1,5 @@
+
+import mongoose from "mongoose";
 import User from "../models/user.model.js";
 import { hashPassword } from "../utils/password.util.js";
 
@@ -11,18 +13,19 @@ import {
 } from "../services/accountEmail.service.js";
 
 import {
-  revokeAllRefreshTokensForUser
-} from "../services/refreshToken.service.js";
-
-import { registerUser,loginUser } from "../services/auth.service.js";
-import { generateAccessToken } from "../utils/jwt.util.js";
-import {
+  revokeAllRefreshTokensForUser,
   createRefreshTokenSession,
   rotateRefreshToken,
   revokeRefreshToken
 } from "../services/refreshToken.service.js";
 
+import { registerUser, loginUser } from "../services/auth.service.js";
+import { generateAccessToken } from "../utils/jwt.util.js";
+import config from "../config/config.js";
 
+import logger, {
+  getSafeErrorMetadata
+} from "../utils/logger.js";
 
 export const register = async (req, res) => {
   try {
@@ -76,7 +79,10 @@ export const register = async (req, res) => {
       await sendVerificationEmail(user);
     } catch (emailError) {
       // Account is already created. The user can request another link.
-      console.error("Verification email delivery failed:", emailError);
+      logger.warn(
+        getSafeErrorMetadata(emailError),
+        "Verification email delivery failed"
+      );
     }
 
     return res.status(201).json({
@@ -84,7 +90,13 @@ export const register = async (req, res) => {
       message: "Account created. Please check your email to verify your account."
     });
   } catch (error) {
-    console.error("Registration error:", error);
+    logger.error(
+      {
+        ...getSafeErrorMetadata(error),
+        statusCode: error.statusCode
+      },
+      "Registration failed"
+    );
 
     return res.status(error.statusCode || 500).json({
       success: false,
@@ -117,7 +129,6 @@ export const login = async (req, res) => {
     });
 
     const accessToken = generateAccessToken(user.id);
-
     const refreshToken = await createRefreshTokenSession(user.id);
 
     return res.status(200).json({
@@ -126,11 +137,17 @@ export const login = async (req, res) => {
       accessToken,
       refreshToken,
       tokenType: "Bearer",
-      expiresIn: process.env.JWT_ACCESS_EXPIRES_IN || "15m",
+      expiresIn: config.jwt.accessExpiresIn,
       user
     });
   } catch (error) {
-    console.error("Login error:", error.message);
+    logger.warn(
+      {
+        ...getSafeErrorMetadata(error),
+        statusCode: error.statusCode
+      },
+      "Login failed"
+    );
 
     return res.status(error.statusCode || 500).json({
       success: false,
@@ -157,7 +174,6 @@ export const refresh = async (req, res) => {
     }
 
     const result = await rotateRefreshToken(refreshToken);
-
     const accessToken = generateAccessToken(result.userId);
 
     return res.status(200).json({
@@ -166,10 +182,16 @@ export const refresh = async (req, res) => {
       accessToken,
       refreshToken: result.refreshToken,
       tokenType: "Bearer",
-      expiresIn: process.env.JWT_ACCESS_EXPIRES_IN || "15m"
+      expiresIn: config.jwt.accessExpiresIn
     });
   } catch (error) {
-    console.error("Refresh token error:", error.message);
+    logger.warn(
+      {
+        ...getSafeErrorMetadata(error),
+        statusCode: error.statusCode
+      },
+      "Refresh token operation failed"
+    );
 
     return res.status(error.statusCode || 500).json({
       success: false,
@@ -188,7 +210,6 @@ export const getCurrentUser = async (req, res) => {
     user: req.user
   });
 };
-
 
 export const logout = async (req, res) => {
   try {
@@ -211,7 +232,13 @@ export const logout = async (req, res) => {
       message: "Logout successful"
     });
   } catch (error) {
-    console.error("Logout error:", error.message);
+    logger.warn(
+      {
+        ...getSafeErrorMetadata(error),
+        statusCode: error.statusCode
+      },
+      "Logout failed"
+    );
 
     return res.status(error.statusCode || 500).json({
       success: false,
@@ -252,6 +279,11 @@ export const verifyEmail = async (req, res) => {
       message: "Email verified successfully. You can now log in."
     });
   } catch (error) {
+    logger.warn(
+      getSafeErrorMetadata(error),
+      "Email verification failed"
+    );
+
     return res.status(400).json({
       success: false,
       message: error.message || "Email verification failed"
@@ -279,13 +311,19 @@ export const resendVerification = async (req, res) => {
       try {
         await sendVerificationEmail(user);
       } catch (error) {
-        console.error("Resend verification failed:", error);
+        logger.warn(
+          getSafeErrorMetadata(error),
+          "Verification email resend failed"
+        );
       }
     }
 
     return res.status(200).json({ success: true, message });
   } catch (error) {
-    console.error("Resend verification error:", error);
+    logger.error(
+      getSafeErrorMetadata(error),
+      "Verification resend operation failed"
+    );
 
     return res.status(200).json({ success: true, message });
   }
@@ -314,19 +352,27 @@ export const forgotPassword = async (req, res) => {
       try {
         await sendPasswordResetEmail(user);
       } catch (error) {
-        console.error("Password reset email failed:", error);
+        logger.warn(
+          getSafeErrorMetadata(error),
+          "Password reset email delivery failed"
+        );
       }
     }
 
     return res.status(200).json({ success: true, message });
   } catch (error) {
-    console.error("Forgot password error:", error);
+    logger.error(
+      getSafeErrorMetadata(error),
+      "Forgot password operation failed"
+    );
 
     return res.status(200).json({ success: true, message });
   }
 };
 
 export const resetPassword = async (req, res) => {
+  const session = await mongoose.startSession();
+
   try {
     const { token, password } = req.body;
 
@@ -341,37 +387,58 @@ export const resetPassword = async (req, res) => {
       });
     }
 
-    const actionToken = await consumeActionToken({
-      token,
-      purpose: "password_reset"
-    });
-
     const hashedPassword = await hashPassword(password);
 
-    const result = await User.updateOne(
-      { _id: actionToken.userId },
-      { $set: { password: hashedPassword } }
-    );
-
-    if (result.matchedCount !== 1) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid or expired link"
+    await session.withTransaction(async () => {
+      const actionToken = await consumeActionToken({
+        token,
+        purpose: "password_reset",
+        session
       });
-    }
 
-    await revokeAllRefreshTokensForUser(actionToken.userId);
+      const result = await User.updateOne(
+        { _id: actionToken.userId },
+        {
+          $set: {
+            password: hashedPassword,
+            passwordChangedAt: new Date()
+          }
+        },
+        { session }
+      );
+
+      if (result.matchedCount !== 1) {
+        const error = new Error("Invalid or expired link");
+        error.statusCode = 400;
+        throw error;
+      }
+
+      await revokeAllRefreshTokensForUser(
+        actionToken.userId,
+        session
+      );
+    });
 
     return res.status(200).json({
       success: true,
       message: "Password reset successfully. Please log in with your new password."
     });
   } catch (error) {
-    console.error("Password reset error:", error);
+    logger.warn(
+      {
+        ...getSafeErrorMetadata(error),
+        statusCode: error.statusCode
+      },
+      "Password reset failed"
+    );
 
-    return res.status(error.statusCode || 400).json({
+    return res.status(error.statusCode || 500).json({
       success: false,
-      message: error.message || "Password reset failed"
+      message: error.statusCode
+        ? error.message
+        : "Password reset failed"
     });
+  } finally {
+    await session.endSession();
   }
 };

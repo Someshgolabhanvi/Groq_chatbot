@@ -1,7 +1,6 @@
-
 export type MessageRole = "user" | "assistant";
 
-export type GenerationAction = "send" | "regenerate" | "continue";
+export type GenerationAction = "send" | "continue" | "regenerate" | "edit";
 
 export interface ChatMessage {
   role: MessageRole;
@@ -12,6 +11,7 @@ export interface ChatRequest {
   message: string;
   conversationId?: string;
   action?: GenerationAction;
+  editMessageIndex?: number;
 }
 
 export interface ChatResponse {
@@ -37,16 +37,18 @@ export interface ConversationDetail {
   updatedAt: string;
 }
 
+export interface StreamStartData {
+  conversationId: string;
+  isNewConversation: boolean;
+}
+
+export interface StreamDoneData {
+  conversationId: string;
+  stopped: boolean;
+}
+
 export interface StreamCallbacks {
-  onStart?: (data: {
-    conversationId: string;
-    isNewConversation: boolean;
-  }) => void;
-
-  onChunk: (content: string) => void;
-
-  onDone?: (data: {
-    conversationId: string;
-    stopped: boolean;
-  }) => void;
+  onStart?: (data: StreamStartData) => void | Promise<void>;
+  onChunk: (content: string) => void | Promise<void>;
+  onDone?: (data: StreamDoneData) => void | Promise<void>;
 }

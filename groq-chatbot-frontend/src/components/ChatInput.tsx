@@ -1,68 +1,49 @@
-
-import { useState } from "react";
-
 interface Props {
   onSend: (message: string) => Promise<void>;
   onStop: () => void;
   disabled: boolean;
   sending: boolean;
+  value: string;
+  onChange: (value: string) => void;
+  onCancelEdit: () => void;
+  isEditing: boolean;
 }
 
-function ChatInput({ onSend, onStop, disabled, sending }: Props) {
-  const [message, setMessage] = useState("");
-
+function ChatInput({ onSend, onStop, disabled, sending, value, onChange, onCancelEdit, isEditing }: Props) {
   const handleSubmit = async () => {
-    if (!message.trim() || disabled || sending) {
-      return;
-    }
-
-    const currentMessage = message.trim();
-
-    await onSend(currentMessage);
-    setMessage("");
+    if (!value.trim() || disabled || sending) return;
+    await onSend(value.trim());
   };
 
   return (
     <div className="input-wrapper">
       <textarea
-        value={message}
-        onChange={(event) => setMessage(event.target.value)}
+        aria-label={isEditing ? "Edit message" : "Message Groq AI"}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
         onKeyDown={(event) => {
-          if (event.key === "Enter" && !event.shiftKey) {
+          if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
             event.preventDefault();
-            handleSubmit();
+            void handleSubmit();
           }
+          if (event.key === "Escape" && isEditing) onCancelEdit();
         }}
-        placeholder="Message Groq AI..."
+        placeholder={isEditing ? "Edit your message..." : "Message Groq AI..."}
         rows={1}
         disabled={disabled || sending}
       />
-
-      {sending ? (
-        <button
-          type="button"
-          className="stop-button"
-          onClick={onStop}
-          aria-label="Stop generation"
-        >
-          ■
-        </button>
-      ) : (
-        <button
-          type="button"
-          className="send-button"
-          onClick={handleSubmit}
-          disabled={disabled || !message.trim()}
-          aria-label="Send message"
-        >
-          ↑
+      {isEditing && !sending && (
+        <button type="button" className="cancel-edit-button" onClick={onCancelEdit} aria-label="Cancel editing">
+          Cancel
         </button>
       )}
-
+      {sending ? (
+        <button type="button" className="stop-button" onClick={onStop} aria-label="Stop generation">■</button>
+      ) : (
+        <button type="button" className="send-button" onClick={() => void handleSubmit()} disabled={disabled || !value.trim()} aria-label={isEditing ? "Save edited message" : "Send message"}>↑</button>
+      )}
       <div className="input-hint">
-        {sending
-          ? "Groq AI is generating... Click ■ to stop"
-          : "Enter to send · Shift + Enter for a new line"}
+        {sending ? "Groq AI is generating... Click ■ to stop" : isEditing ? "Enter to update · Escape to cancel · Shift + Enter for a new line" : "Enter to send · Shift + Enter for a new line"}
       </div>
     </div>
   );

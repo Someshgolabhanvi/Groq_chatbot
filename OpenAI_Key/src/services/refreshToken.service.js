@@ -1,3 +1,5 @@
+
+import mongoose from "mongoose";
 import crypto from "crypto";
 
 import RefreshToken from "../models/refreshToken.model.js";
@@ -32,7 +34,7 @@ export const createRefreshTokenSession = async (userId) => {
   return refreshToken;
 };
 
-// Validate and rotate a refresh token
+// Validate and rotate a refresh token transactionally
 export const rotateRefreshToken = async (token) => {
   let decodedToken;
 
@@ -43,20 +45,105 @@ export const rotateRefreshToken = async (token) => {
   }
 
   const tokenHash = hashRefreshToken(token);
+  const session = await mongoose.startSession();
 
-  const storedToken = await RefreshToken.findOne({
-    tokenHash
-  });
+  let result = null;
+  let reuseDetected = false;
+  let reuseFamilyId = null;
 
-  if (!storedToken) {
-    throw createAuthError();
+  try {
+    await session.withTransaction(async () => {
+      // Reset the result because MongoDB may retry the transaction callback.
+      result = null;
+      reuseDetected = false;
+      reuseFamilyId = null;
+
+      const storedToken = await RefreshToken.findOne({
+        tokenHash
+      }).session(session);
+
+      if (!storedToken) {
+        return;
+      }
+      // Ensure the stored token matches the JWT identity and session family.
+      if (
+        storedToken.userId.toString() !== decodedToken.sub ||
+        storedToken.familyId !== decodedToken.familyId
+      ) {
+        throw createAuthError();
+      }
+
+      // Detect reuse of an already-revoked token.
+      // Family revocation happens after the transaction commits.
+      if (storedToken.revokedAt) {
+        reuseDetected = true;
+        reuseFamilyId = storedToken.familyId;
+        return;
+      }
+
+      const now = new Date();
+
+      if (storedToken.expiresAt <= now) {
+        return;
+      }
+
+      // Atomically invalidate the old token.
+      const revokedToken = await RefreshToken.findOneAndUpdate(
+        {
+          _id: storedToken._id,
+          revokedAt: null,
+          expiresAt: { $gt: now }
+        },
+        {
+          $set: { revokedAt: now }
+        },
+        {
+          session,
+          returnDocument: "after"
+        }
+      );
+
+      if (!revokedToken) {
+        return;
+      }
+
+      // Generate a replacement in the same token family.
+      const newRefreshToken = generateRefreshToken(
+        decodedToken.sub,
+        storedToken.familyId
+      );
+
+      const newDecodedToken = verifyRefreshToken(newRefreshToken);
+
+      // Save the replacement inside the same transaction.
+      await RefreshToken.create(
+        [
+          {
+            userId: decodedToken.sub,
+            familyId: storedToken.familyId,
+            tokenHash: hashRefreshToken(newRefreshToken),
+            expiresAt: new Date(newDecodedToken.exp * 1000)
+          }
+        ],
+        { session }
+      );
+
+      result = {
+        refreshToken: newRefreshToken,
+        userId: decodedToken.sub
+      };
+    });
+
+  } finally {
+    await session.endSession();
   }
 
-  // Detect reuse of an already-revoked refresh token
-  if (storedToken.revokedAt) {
+  // If the old token was reused, revoke its entire family
+  // outside the transaction so the revocation is committed.
+  if (reuseDetected && reuseFamilyId) {
     await RefreshToken.updateMany(
       {
-        familyId: storedToken.familyId,
+        familyId: reuseFamilyId,
         revokedAt: null
       },
       {
@@ -67,51 +154,33 @@ export const rotateRefreshToken = async (token) => {
     throw createAuthError();
   }
 
-  if (storedToken.expiresAt <= new Date()) {
-    throw createAuthError();
-  }
+  // Handle a concurrent rotation:
+  // another request may have revoked this token while this
+  // transaction was running.
+  if (!result) {
+    const latestToken = await RefreshToken.findOne({
+      tokenHash
+    });
 
-  // Atomically invalidate the old token.
-  // This also prevents two simultaneous requests from rotating it successfully.
-  const revokedToken = await RefreshToken.findOneAndUpdate(
-    {
-      _id: storedToken._id,
-      revokedAt: null,
-      expiresAt: { $gt: new Date() }
-    },
-    {
-      $set: { revokedAt: new Date() }
-    },
-    {
-      returnDocument: "after"
+    if (latestToken?.revokedAt) {
+      await RefreshToken.updateMany(
+        {
+          familyId: latestToken.familyId,
+          revokedAt: null
+        },
+        {
+          $set: { revokedAt: new Date() }
+        }
+      );
     }
-  );
 
-  if (!revokedToken) {
     throw createAuthError();
   }
 
-  // Generate a replacement in the same token family
-  const newRefreshToken = generateRefreshToken(
-    decodedToken.sub,
-    storedToken.familyId
-  );
-
-  const newDecodedToken = verifyRefreshToken(newRefreshToken);
-
-  await RefreshToken.create({
-    userId: decodedToken.sub,
-    familyId: storedToken.familyId,
-    tokenHash: hashRefreshToken(newRefreshToken),
-    expiresAt: new Date(newDecodedToken.exp * 1000)
-  });
-
-  return {
-    accessToken: null,
-    refreshToken: newRefreshToken,
-    userId: decodedToken.sub
-  };
+  return result;
 };
+
+// Revoke a refresh token during logout
 
 
 export const revokeRefreshToken = async (token) => {
@@ -124,31 +193,54 @@ export const revokeRefreshToken = async (token) => {
   }
 
   const tokenHash = hashRefreshToken(token);
+  const session = await mongoose.startSession();
 
-  const storedToken = await RefreshToken.findOne({
-    tokenHash,
-    revokedAt: null,
-    expiresAt: { $gt: new Date() }
-  });
+  try {
+    await session.withTransaction(async () => {
+      // Find the token within the transaction.
+      const storedToken = await RefreshToken.findOne({
+        tokenHash
+      }).session(session);
 
-  if (!storedToken) {
-    throw createAuthError();
+      if (!storedToken) {
+        throw createAuthError();
+      }
+
+      // Ensure the stored token belongs to the JWT subject.
+      if (storedToken.userId.toString() !== decodedToken.sub) {
+        throw createAuthError();
+      }
+
+      // Revoke every active token in this family.
+      // This includes replacement tokens created during rotation.
+      await RefreshToken.updateMany(
+        {
+          familyId: storedToken.familyId,
+          revokedAt: null
+        },
+        {
+          $set: { revokedAt: new Date() }
+        },
+        {
+          session
+        }
+      );
+    });
+
+    return true;
+  } finally {
+    await session.endSession();
   }
-
-  await RefreshToken.updateOne(
-    {
-      _id: storedToken._id,
-      revokedAt: null
-    },
-    {
-      $set: { revokedAt: new Date() }
-    }
-  );
-
-  return true;
 };
 
-export const revokeAllRefreshTokensForUser = async (userId) => {
+
+
+// Revoke all active refresh-token sessions for a user
+
+export const revokeAllRefreshTokensForUser = async (
+  userId,
+  session = null
+) => {
   await RefreshToken.updateMany(
     {
       userId,
@@ -156,7 +248,9 @@ export const revokeAllRefreshTokensForUser = async (userId) => {
     },
     {
       $set: { revokedAt: new Date() }
+    },
+    {
+      ...(session ? { session } : {})
     }
   );
 };
-

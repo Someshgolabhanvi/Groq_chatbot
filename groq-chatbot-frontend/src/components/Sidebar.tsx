@@ -182,6 +182,7 @@ function Sidebar({
 
       {dialog && (
         <Dialog
+          key={`${dialog.type}-${dialog.conversation.conversationId}`}
           open={true}
           mode={dialog.type === "rename" ? "input" : "confirm"}
           title={

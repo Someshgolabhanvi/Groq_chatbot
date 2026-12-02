@@ -60,13 +60,35 @@ export const saveConversation = async (
   ).lean();
 };
 
-export const listConversations = async (userId) => {
+export const listConversations = async (
+  userId,
+  { page = 1, limit = 20 } = {}
+) => {
   validateUserId(userId);
 
-  return Conversation.find({ userId })
-    .select("conversationId title createdAt updatedAt")
-    .sort({ updatedAt: -1 })
-    .lean();
+  const skip = (page - 1) * limit;
+  const filter = { userId };
+
+  const [conversations, total] = await Promise.all([
+    Conversation.find(filter)
+      .select("conversationId title createdAt updatedAt")
+      .sort({ updatedAt: -1, _id: -1 })
+      .skip(skip)
+      .limit(limit)
+      .lean(),
+
+    Conversation.countDocuments(filter)
+  ]);
+
+  return {
+    conversations,
+    pagination: {
+      page,
+      limit,
+      total,
+      pages: Math.ceil(total / limit)
+    }
+  };
 };
 
 export const renameConversation = async (

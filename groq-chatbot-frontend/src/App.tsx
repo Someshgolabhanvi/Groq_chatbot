@@ -1,6 +1,6 @@
-
+﻿
 import { useEffect, useState } from "react";
-import { useAuth } from "./context/AuthContext";
+import { useAuth } from "./context/useAuth";
 import AuthScreen from "./components/AuthScreen";
 import ChatPage from "./pages/ChatPage";
 

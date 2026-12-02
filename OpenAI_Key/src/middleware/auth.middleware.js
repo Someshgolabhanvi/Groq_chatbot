@@ -1,5 +1,10 @@
+
 import User from "../models/user.model.js";
 import { verifyAccessToken } from "../utils/jwt.util.js";
+
+import logger, {
+  getSafeErrorMetadata
+} from "../utils/logger.js";
 
 export const authenticate = async (req, res, next) => {
   try {
@@ -36,7 +41,7 @@ export const authenticate = async (req, res, next) => {
 
     // 5. Check that the user still exists
     const user = await User.findById(decoded.sub).select(
-      "_id name email"
+      "_id name email passwordChangedAt"
     );
 
     if (!user) {
@@ -44,6 +49,20 @@ export const authenticate = async (req, res, next) => {
         success: false,
         message: "User no longer exists"
       });
+    }
+
+    // Reject access tokens issued before the password was changed.
+    if (user.passwordChangedAt && decoded.iat) {
+      const passwordChangedAtSeconds = Math.floor(
+        user.passwordChangedAt.getTime() / 1000
+      );
+
+      if (decoded.iat < passwordChangedAtSeconds) {
+        return res.status(401).json({
+          success: false,
+          message: "Access token is no longer valid. Please log in again."
+        });
+      }
     }
 
     // 6. Attach authenticated user information to request
@@ -67,7 +86,10 @@ export const authenticate = async (req, res, next) => {
       });
     }
 
-    console.error("Authentication middleware error:", error);
+    logger.error(
+      getSafeErrorMetadata(error),
+      "Authentication middleware failed"
+    );
 
     return res.status(500).json({
       success: false,

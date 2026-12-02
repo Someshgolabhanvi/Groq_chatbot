@@ -20,15 +20,13 @@ const conversationSchema = new mongoose.Schema(
     userId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
-      required: true,
-      index: true
+      required: true
     },
 
     conversationId: {
       type: String,
       required: true,
-      unique: true,
-      index: true
+      unique: true
     },
 
     title: {
@@ -56,6 +54,11 @@ const conversationSchema = new mongoose.Schema(
     timestamps: true,
     versionKey: false
   }
+);
+
+conversationSchema.index(
+  { userId: 1, updatedAt: -1, _id: -1 },
+  { name: "user_conversations_updated" }
 );
 
 const Conversation = mongoose.model(

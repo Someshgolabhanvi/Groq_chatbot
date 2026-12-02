@@ -1,16 +1,5 @@
-
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState
-} from "react";
-
-import type {
-  ChatMessage,
-  ConversationSummary
-} from "../types/chat.types";
-
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { ChatMessage, ConversationSummary } from "../types/chat.types";
 import {
   streamMessage,
   getConversations,
@@ -20,495 +9,334 @@ import {
 } from "../services/chat.service";
 
 const ACTIVE_CONVERSATION_KEY = "groq-active-conversation";
+const errorMessage = (error: unknown, fallback: string) => error instanceof Error ? error.message : fallback;
 
 export const useChat = () => {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
-
-  const [conversations, setConversations] = useState<
-    ConversationSummary[]
-  >([]);
-
-  const [activeConversationId, setActiveConversationId] =
-    useState<string | null>(null);
-
+  const [conversations, setConversations] = useState<ConversationSummary[]>([]);
+  const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
-  
   const [streamingMessage, setStreamingMessage] = useState(false);
   const [stopped, setStopped] = useState(false);
   const [lastFailedMessage, setLastFailedMessage] = useState("");
 
-  // Keeps track of the current streaming request.
   const abortControllerRef = useRef<AbortController | null>(null);
-
-  // Prevents multiple simultaneous messages.
   const sendingRef = useRef(false);
+  const operationIdRef = useRef(0);
+  const conversationRequestIdRef = useRef(0);
+  const conversationListRequestIdRef = useRef(0);
 
-  // Fetch sidebar conversations.
+  const cancelCurrentOperation = useCallback(() => {
+    operationIdRef.current += 1;
+    conversationRequestIdRef.current += 1;
+    abortControllerRef.current?.abort();
+    abortControllerRef.current = null;
+    sendingRef.current = false;
+  }, []);
+
   const loadConversations = useCallback(async () => {
+    const requestId = ++conversationListRequestIdRef.current;
     try {
       const result = await getConversations();
-      setConversations(result);
+      if (requestId === conversationListRequestIdRef.current) setConversations(result);
       return result;
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Unable to load conversations."
-      );
-
+      if (requestId === conversationListRequestIdRef.current) {
+        setError(errorMessage(err, "Unable to load conversations."));
+      }
       return [];
     }
   }, []);
 
-  // Stop the currently running generation.
- const stopGeneration = useCallback(() => {
-  if (!abortControllerRef.current) return;
+  const stopGeneration = useCallback(() => {
+    if (!abortControllerRef.current) return;
+    setStopped(true);
+    setStreamingMessage(false);
+    abortControllerRef.current.abort();
+  }, []);
 
-  setStopped(true);
-  setStreamingMessage(false);
-
-  abortControllerRef.current.abort();
-}, []);
-
-
-  // Start a new conversation.
   const startNewChat = useCallback(() => {
-    // Cancel any response belonging to the previous chat.
-    abortControllerRef.current?.abort();
-    abortControllerRef.current = null;
-    sendingRef.current = false;
-
+    cancelCurrentOperation();
     setSending(false);
+    setLoading(false);
     setActiveConversationId(null);
     setMessages([]);
     setError("");
     setStopped(false);
-    setLastFailedMessage("");   
-
+    setLastFailedMessage("");
     localStorage.removeItem(ACTIVE_CONVERSATION_KEY);
-  }, []);
+  }, [cancelCurrentOperation]);
 
-  // Load an existing conversation.
-  const selectConversation = useCallback(
-    async (conversationId: string) => {
-      // Prevent an old stream from updating the selected conversation.
-      abortControllerRef.current?.abort();
-      abortControllerRef.current = null;
-      sendingRef.current = false;
-
-      setSending(false);
-
-      try {
-        setLoading(true);
-        setError("");
-        setStopped(false);
-        setLastFailedMessage("");   
-
-        const conversation = await getConversation(
-          conversationId
-        );
-
-        setActiveConversationId(
-          conversation.conversationId
-        );
-
-        setMessages(conversation.messages);
-
-        localStorage.setItem(
-          ACTIVE_CONVERSATION_KEY,
-          conversation.conversationId
-        );
-      } catch (err) {
-        setError(
-          err instanceof Error
-            ? err.message
-            : "Unable to open conversation."
-        );
-      } finally {
-        setLoading(false);
+  const selectConversation = useCallback(async (conversationId: string) => {
+    cancelCurrentOperation();
+    const requestId = ++conversationRequestIdRef.current;
+    setSending(false);
+    setLoading(true);
+    setError("");
+    setStopped(false);
+    setLastFailedMessage("");
+    try {
+      const conversation = await getConversation(conversationId);
+      if (requestId !== conversationRequestIdRef.current) return;
+      setActiveConversationId(conversation.conversationId);
+      setMessages(conversation.messages);
+      localStorage.setItem(ACTIVE_CONVERSATION_KEY, conversation.conversationId);
+    } catch (err) {
+      if (requestId === conversationRequestIdRef.current) {
+        setError(errorMessage(err, "Unable to open conversation."));
       }
-    },
-    []
-  );
+    } finally {
+      if (requestId === conversationRequestIdRef.current) setLoading(false);
+    }
+  }, [cancelCurrentOperation]);
 
-  // Send a message using streaming.
-  const sendMessage = useCallback(
-    async (content: string) => {
-      const trimmedMessage = content.trim();
+  const sendMessage = useCallback(async (content: string) => {
+    const trimmedMessage = content.trim();
+    if (!trimmedMessage || sendingRef.current) return;
 
-      if (!trimmedMessage || sendingRef.current) {
-        return;
-      }
+    const operationId = ++operationIdRef.current;
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    sendingRef.current = true;
+    const conversationIdAtStart = activeConversationId;
 
-      const controller = new AbortController();
-
-      abortControllerRef.current = controller;
-      sendingRef.current = true;
-
-      const conversationIdAtStart = activeConversationId;
-
-      const userMessage: ChatMessage = {
-        role: "user",
-        content: trimmedMessage
-      };
-
-      // Add the user's message and an empty assistant message.
-      // Incoming chunks will update this assistant message.
-      setMessages((previous) => [
-        ...previous,
-        userMessage,
-        {
-          role: "assistant",
-          content: ""
-        }
-      ]);
-
-      setSending(true);
+    setMessages((previous) => [...previous, { role: "user", content: trimmedMessage }, { role: "assistant", content: "" }]);
+    setSending(true);
     setStreamingMessage(true);
     setStopped(false);
     setLastFailedMessage("");
     setError("");
 
-      try {
-        await streamMessage(
-          {
-            message: trimmedMessage,
-            ...(conversationIdAtStart && {
-              conversationId: conversationIdAtStart
-            })
-          },
-          {
-            // Called when the backend starts streaming.
-            onStart: (data) => {
-              setActiveConversationId(data.conversationId);
-
-              localStorage.setItem(
-                ACTIVE_CONVERSATION_KEY,
-                data.conversationId
-              );
-            },
-
-            // Called every time Groq sends a text chunk.
-            onChunk: (chunk) => {
-              setMessages((previous) => {
-                if (!previous.length) {
-                  return previous;
-                }
-
-                const updated = [...previous];
-                const lastIndex = updated.length - 1;
-
-                const lastMessage = updated[lastIndex];
-
-                if (lastMessage.role === "assistant") {
-                  updated[lastIndex] = {
-                    ...lastMessage,
-                    content: lastMessage.content + chunk
-                  };
-                }
-
-                return updated;
-              });
-              setStreamingMessage(true);
-            },
-
-            // Called when generation completes.
-            onDone: async () => {
-            setStreamingMessage(false);
-            await loadConversations();
+    const isCurrent = () => operationId === operationIdRef.current && !controller.signal.aborted;
+    try {
+      await streamMessage({
+        message: trimmedMessage,
+        ...(conversationIdAtStart ? { conversationId: conversationIdAtStart } : {})
+      }, {
+        onStart: (data) => {
+          if (!isCurrent()) return;
+          setActiveConversationId(data.conversationId);
+          localStorage.setItem(ACTIVE_CONVERSATION_KEY, data.conversationId);
+        },
+        onChunk: (chunk) => {
+          if (!isCurrent()) return;
+          setMessages((previous) => {
+            const updated = [...previous];
+            const lastIndex = updated.length - 1;
+            if (updated[lastIndex]?.role === "assistant") {
+              updated[lastIndex] = { ...updated[lastIndex], content: updated[lastIndex].content + chunk };
             }
-          },
-          controller.signal
-        );
-
-        // Also refresh after an aborted stream because the backend
-        // saves the partial response.
-        await loadConversations();
-      } catch (err) {
-  if (!controller.signal.aborted) {
-    setError(
-      err instanceof Error
-        ? err.message
-        : "Failed to generate AI response."
-    );
-
-    setLastFailedMessage(trimmedMessage);
-
-    setMessages((previous) => {
-      const updated = [...previous];
-      const lastIndex = updated.length - 1;
-
-      if (
-        lastIndex >= 0 &&
-        updated[lastIndex].role === "assistant" &&
-        !updated[lastIndex].content
-      ) {
-        updated.pop();
+            return updated;
+          });
+        },
+        onDone: async () => {
+          if (!isCurrent()) return;
+          setStreamingMessage(false);
+          await loadConversations();
+        }
+      }, controller.signal);
+    } catch (err) {
+      if (isCurrent()) {
+        setError(errorMessage(err, "Failed to generate AI response."));
+        setLastFailedMessage(trimmedMessage);
+        setMessages((previous) => {
+          const updated = [...previous];
+          const last = updated[updated.length - 1];
+          if (last?.role === "assistant" && !last.content) updated.pop();
+          return updated;
+        });
       }
-
-      return updated;
-    });
-  }
-        } finally {
-                if (abortControllerRef.current === controller) {
-                abortControllerRef.current = null;
-                sendingRef.current = false;
-                setSending(false);
-            }
-            setStreamingMessage(false);
-            }
-            },
-            [activeConversationId, loadConversations]
-        );
-
-    
-const runExistingGeneration = useCallback(
-  async (action: "continue" | "regenerate") => {
-    if (sendingRef.current || !activeConversationId || !stopped) {
-      return;
+    } finally {
+      if (operationId === operationIdRef.current) {
+        abortControllerRef.current = null;
+        sendingRef.current = false;
+        setSending(false);
+        setStreamingMessage(false);
+      }
     }
+  }, [activeConversationId, loadConversations]);
 
-    const lastMessage = messages[messages.length - 1];
+  const editMessage = useCallback(async (content: string, editMessageIndex: number) => {
+    const trimmedMessage = content.trim();
+    if (!trimmedMessage || sendingRef.current || !activeConversationId ||
+      !Number.isInteger(editMessageIndex) || editMessageIndex < 0 ||
+      editMessageIndex >= messages.length || messages[editMessageIndex]?.role !== "user") return;
 
-    if (lastMessage?.role !== "assistant") {
-      return;
-    }
-
-    const lastUserMessage = [...messages]
-      .reverse()
-      .find((item) => item.role === "user");
-
-    if (!lastUserMessage) {
-      return;
-    }
-
-    if (action === "continue" && !lastMessage.content.trim()) {
-      return;
-    }
-
+    const originalMessages = [...messages];
+    const operationId = ++operationIdRef.current;
     const controller = new AbortController();
-
     abortControllerRef.current = controller;
     sendingRef.current = true;
+    const updatedMessages: ChatMessage[] = [
+      ...messages.slice(0, editMessageIndex),
+      { role: "user", content: trimmedMessage },
+      { role: "assistant", content: "" }
+    ];
+    setMessages(updatedMessages);
+    setSending(true);
+    setStreamingMessage(true);
+    setStopped(false);
+    setLastFailedMessage("");
+    setError("");
+    const isCurrent = () => operationId === operationIdRef.current && !controller.signal.aborted;
 
+    try {
+      await streamMessage({ message: trimmedMessage, conversationId: activeConversationId, action: "edit", editMessageIndex }, {
+        onStart: (data) => {
+          if (!isCurrent()) return;
+          setActiveConversationId(data.conversationId);
+          localStorage.setItem(ACTIVE_CONVERSATION_KEY, data.conversationId);
+        },
+        onChunk: (chunk) => {
+          if (!isCurrent()) return;
+          setMessages((previous) => {
+            const updated = [...previous];
+            const lastIndex = updated.length - 1;
+            if (updated[lastIndex]?.role === "assistant") updated[lastIndex] = { ...updated[lastIndex], content: updated[lastIndex].content + chunk };
+            return updated;
+          });
+        },
+        onDone: async () => { if (isCurrent()) await loadConversations(); }
+      }, controller.signal);
+    } catch (err) {
+      if (isCurrent()) {
+        setMessages(originalMessages);
+        setError(errorMessage(err, "Failed to edit message."));
+      }
+    } finally {
+      if (operationId === operationIdRef.current) {
+        abortControllerRef.current = null;
+        sendingRef.current = false;
+        setSending(false);
+        setStreamingMessage(false);
+      }
+    }
+  }, [activeConversationId, messages, loadConversations]);
+
+  const runExistingGeneration = useCallback(async (action: "continue" | "regenerate") => {
+    if (sendingRef.current || !activeConversationId) return;
+    if (action === "continue" && !stopped) return;
+    const lastMessage = messages[messages.length - 1];
+    if (lastMessage?.role !== "assistant") return;
+    const lastUserMessage = [...messages].reverse().find((item) => item.role === "user");
+    if (!lastUserMessage || (action === "continue" && !lastMessage.content.trim())) return;
+
+    const operationId = ++operationIdRef.current;
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    sendingRef.current = true;
     setSending(true);
     setStreamingMessage(true);
     setStopped(false);
     setError("");
-
-    // Regenerate clears the old response.
-    // Continue keeps the partial response.
     if (action === "regenerate") {
       setMessages((previous) => {
         const updated = [...previous];
         const lastIndex = updated.length - 1;
-
-        updated[lastIndex] = {
-          ...updated[lastIndex],
-          content: ""
-        };
-
+        if (updated[lastIndex]?.role === "assistant") updated[lastIndex] = { ...updated[lastIndex], content: "" };
         return updated;
       });
     }
-
+    const isCurrent = () => operationId === operationIdRef.current && !controller.signal.aborted;
     try {
-      await streamMessage(
-        {
-          message: lastUserMessage.content,
-          conversationId: activeConversationId,
-          action
+      await streamMessage({ message: lastUserMessage.content, conversationId: activeConversationId, action }, {
+        onStart: (data) => {
+          if (!isCurrent()) return;
+          setActiveConversationId(data.conversationId);
+          localStorage.setItem(ACTIVE_CONVERSATION_KEY, data.conversationId);
         },
-        {
-          onStart: (data) => {
-            setActiveConversationId(data.conversationId);
-
-            localStorage.setItem(
-              ACTIVE_CONVERSATION_KEY,
-              data.conversationId
-            );
-          },
-
-          onChunk: (chunk) => {
-            setMessages((previous) => {
-              const updated = [...previous];
-              const lastIndex = updated.length - 1;
-              const last = updated[lastIndex];
-
-              if (last?.role === "assistant") {
-                updated[lastIndex] = {
-                  ...last,
-                  content: last.content + chunk
-                };
-              }
-
-              return updated;
-            });
-          },
-
-          onDone: () => {
-            setStreamingMessage(false);
-          }
+        onChunk: (chunk) => {
+          if (!isCurrent()) return;
+          setMessages((previous) => {
+            const updated = [...previous];
+            const lastIndex = updated.length - 1;
+            if (updated[lastIndex]?.role === "assistant") updated[lastIndex] = { ...updated[lastIndex], content: updated[lastIndex].content + chunk };
+            return updated;
+          });
         },
-        controller.signal
-      );
-
-      await loadConversations();
-
+        onDone: async () => { if (isCurrent()) await loadConversations(); }
+      }, controller.signal);
     } catch (err) {
-      if (!controller.signal.aborted) {
-        setError(
-          err instanceof Error
-            ? err.message
-            : "Failed to generate AI response."
-        );
-      }
-
+      if (isCurrent()) setError(errorMessage(err, "Failed to generate AI response."));
     } finally {
-      if (abortControllerRef.current === controller) {
+      if (operationId === operationIdRef.current) {
         abortControllerRef.current = null;
         sendingRef.current = false;
         setSending(false);
+        setStreamingMessage(false);
       }
+    }
+  }, [activeConversationId, messages, stopped, loadConversations]);
 
+  const continueLastResponse = useCallback(() => runExistingGeneration("continue"), [runExistingGeneration]);
+  const regenerateLastResponse = useCallback(() => runExistingGeneration("regenerate"), [runExistingGeneration]);
+
+  const renameConversation = useCallback(async (conversationId: string, title: string) => {
+    await renameChat(conversationId, title);
+    await loadConversations();
+  }, [loadConversations]);
+
+  const deleteConversation = useCallback(async (conversationId: string) => {
+    const isActive = activeConversationId === conversationId;
+    if (isActive) {
+      cancelCurrentOperation();
+      setSending(false);
       setStreamingMessage(false);
     }
-  },
-  [
-    activeConversationId,
-    messages,
-    stopped,
-    loadConversations
-  ]
-);
+    await deleteChat(conversationId);
+    setConversations((previous) => previous.filter((item) => item.conversationId !== conversationId));
+    if (isActive) {
+      setActiveConversationId(null);
+      setMessages([]);
+      setError("");
+      setStopped(false);
+      localStorage.removeItem(ACTIVE_CONVERSATION_KEY);
+    }
+  }, [activeConversationId, cancelCurrentOperation]);
 
-const continueLastResponse = useCallback(() => {
-  return runExistingGeneration("continue");
-}, [runExistingGeneration]);
-
-const regenerateLastResponse = useCallback(() => {
-  return runExistingGeneration("regenerate");
-}, [runExistingGeneration]);
-
-
-  // Rename a conversation.
-  const renameConversation = useCallback(
-    async (conversationId: string, title: string) => {
-      await renameChat(conversationId, title);
-      await loadConversations();
-    },
-    [loadConversations]
-  );
-
-  // Delete a conversation.
-  const deleteConversation = useCallback(
-    async (conversationId: string) => {
-      if (activeConversationId === conversationId) {
-        abortControllerRef.current?.abort();
-        abortControllerRef.current = null;
-        sendingRef.current = false;
-        setSending(false);
-      }
-
-      await deleteChat(conversationId);
-
-      setConversations((previous) =>
-        previous.filter(
-          (conversation) =>
-            conversation.conversationId !== conversationId
-        )
-      );
-
-      if (activeConversationId === conversationId) {
-        setActiveConversationId(null);
-        setMessages([]);
-        setError("");
-
-        localStorage.removeItem(ACTIVE_CONVERSATION_KEY);
-      }
-    },
-    [activeConversationId]
-  );
-
-  // Load history and restore the last active conversation.
   useEffect(() => {
-    const initializeChat = async () => {
+    let mounted = true;
+    const initialize = async () => {
       const result = await loadConversations();
-
-      const savedConversationId = localStorage.getItem(
-        ACTIVE_CONVERSATION_KEY
-      );
-
-      if (
-        savedConversationId &&
-        result.some(
-          (item) =>
-            item.conversationId === savedConversationId
-        )
-      ) {
-        await selectConversation(savedConversationId);
-      } else {
+      if (!mounted) return;
+      const savedId = localStorage.getItem(ACTIVE_CONVERSATION_KEY);
+      if (savedId && result.some((item) => item.conversationId === savedId)) {
+        await selectConversation(savedId);
+      } else if (savedId) {
         localStorage.removeItem(ACTIVE_CONVERSATION_KEY);
       }
     };
-
-    initializeChat();
+    void initialize();
+    return () => { mounted = false; };
   }, [loadConversations, selectConversation]);
 
-  // Cancel any active stream when the hook is unmounted.
-  useEffect(() => {
-    return () => {
-      abortControllerRef.current?.abort();
-    };
+  useEffect(() => () => {
+    operationIdRef.current += 1;
+    conversationRequestIdRef.current += 1;
+    abortControllerRef.current?.abort();
   }, []);
 
   const retryLastMessage = useCallback(async () => {
-  if (!lastFailedMessage || sendingRef.current) return;
-
-  const messageToRetry = lastFailedMessage;
-
-  setLastFailedMessage("");
-  setError("");
-
-  // Remove the failed user message and empty assistant placeholder.
-  setMessages((previous) => {
-    const updated = [...previous];
-
-    if (updated[updated.length - 1]?.role === "assistant") {
-      updated.pop();
-    }
-
-    if (updated[updated.length - 1]?.role === "user") {
-      updated.pop();
-    }
-
-    return updated;
-  });
-
-  await sendMessage(messageToRetry);
-}, [lastFailedMessage, sendMessage]);
+    if (!lastFailedMessage || sendingRef.current) return;
+    const messageToRetry = lastFailedMessage;
+    setLastFailedMessage("");
+    setError("");
+    setMessages((previous) => {
+      const updated = [...previous];
+      if (updated[updated.length - 1]?.role === "assistant") updated.pop();
+      if (updated[updated.length - 1]?.role === "user") updated.pop();
+      return updated;
+    });
+    await sendMessage(messageToRetry);
+  }, [lastFailedMessage, sendMessage]);
 
   return {
-  messages,
-  conversations,
-  activeConversationId,
-  loading,
-  sending,
-  error,
-  streamingMessage,
-  stopped,
-  lastFailedMessage,
-  loadConversations,
-  startNewChat,
-  selectConversation,
-  sendMessage,
-  stopGeneration,
-  retryLastMessage,
-  renameConversation,
-  deleteConversation,
-  continueLastResponse,
-regenerateLastResponse,
-};
+    messages, conversations, activeConversationId, loading, sending, error,
+    streamingMessage, stopped, lastFailedMessage, loadConversations,
+    startNewChat, selectConversation, sendMessage, editMessage, stopGeneration,
+    retryLastMessage, renameConversation, deleteConversation,
+    continueLastResponse, regenerateLastResponse
+  };
 };

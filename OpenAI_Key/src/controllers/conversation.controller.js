@@ -1,3 +1,4 @@
+
 import {
   listConversations,
   getConversation,
@@ -5,17 +6,60 @@ import {
   deleteConversation
 } from "../services/conversation.store.js";
 
+import logger, {
+  getSafeErrorMetadata
+} from "../utils/logger.js";
+
+const parsePagination = (query, defaultLimit) => {
+  const page = query.page === undefined
+    ? 1
+    : Number(query.page);
+
+  const limit = query.limit === undefined
+    ? defaultLimit
+    : Number(query.limit);
+
+  if (
+    !Number.isSafeInteger(page) ||
+    page < 1 ||
+    page > 10000 ||
+    !Number.isSafeInteger(limit) ||
+    limit < 1 ||
+    limit > 100
+  ) {
+    return null;
+  }
+
+  return { page, limit };
+};
+
 // GET all conversations belonging to the logged-in user.
 export const handleGetConversations = async (req, res) => {
   try {
-    const conversations = await listConversations(req.user.id);
+    const pagination = parsePagination(req.query, 20);
+
+    if (!pagination) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid pagination parameters."
+      });
+    }
+
+    const result = await listConversations(
+      req.user.id,
+      pagination
+    );
 
     return res.status(200).json({
       success: true,
-      conversations
+      conversations: result.conversations,
+      pagination: result.pagination
     });
   } catch (error) {
-    console.error("List conversations error:", error.message);
+    logger.error(
+      getSafeErrorMetadata(error),
+      "List conversations failed"
+    );
 
     return res.status(500).json({
       success: false,
@@ -29,16 +73,16 @@ export const handleGetConversation = async (req, res) => {
   try {
     const { conversationId } = req.params;
 
-      if (
-    typeof conversationId !== "string" ||
-    !conversationId.trim() ||
-    conversationId.length > 100
-  ) {
-    return res.status(400).json({
-      success: false,
-      message: "Invalid conversation ID."
-    });
-  }
+    if (
+      typeof conversationId !== "string" ||
+      !conversationId.trim() ||
+      conversationId.length > 100
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid conversation ID."
+      });
+    }
 
     const conversation = await getConversation(
       conversationId,
@@ -70,7 +114,10 @@ export const handleGetConversation = async (req, res) => {
       }
     });
   } catch (error) {
-    console.error("Get conversation error:", error.message);
+    logger.error(
+      getSafeErrorMetadata(error),
+      "Get conversation failed"
+    );
 
     return res.status(500).json({
       success: false,
@@ -85,15 +132,16 @@ export const handleRenameConversation = async (req, res) => {
     const { conversationId } = req.params;
 
     if (
-  typeof conversationId !== "string" ||
-  !conversationId.trim() ||
-  conversationId.length > 100
-) {
-  return res.status(400).json({
-    success: false,
-    message: "Invalid conversation ID."
-  });
-}
+      typeof conversationId !== "string" ||
+      !conversationId.trim() ||
+      conversationId.length > 100
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid conversation ID."
+      });
+    }
+
     const { title } = req.body || {};
 
     if (
@@ -129,7 +177,10 @@ export const handleRenameConversation = async (req, res) => {
       }
     });
   } catch (error) {
-    console.error("Rename conversation error:", error.message);
+    logger.error(
+      getSafeErrorMetadata(error),
+      "Rename conversation failed"
+    );
 
     return res.status(500).json({
       success: false,
@@ -144,15 +195,15 @@ export const handleDeleteConversation = async (req, res) => {
     const { conversationId } = req.params;
 
     if (
-  typeof conversationId !== "string" ||
-  !conversationId.trim() ||
-  conversationId.length > 100
-) {
-  return res.status(400).json({
-    success: false,
-    message: "Invalid conversation ID."
-  });
-}
+      typeof conversationId !== "string" ||
+      !conversationId.trim() ||
+      conversationId.length > 100
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid conversation ID."
+      });
+    }
 
     const conversation = await deleteConversation(
       conversationId,
@@ -171,7 +222,10 @@ export const handleDeleteConversation = async (req, res) => {
       message: "Conversation deleted successfully."
     });
   } catch (error) {
-    console.error("Delete conversation error:", error.message);
+    logger.error(
+      getSafeErrorMetadata(error),
+      "Delete conversation failed"
+    );
 
     return res.status(500).json({
       success: false,

@@ -8,11 +8,26 @@ const createActionError = (message) => {
   return error;
 };
 
+// Generate a secure account-action token.
 export const generateActionToken = async ({
   userId,
   purpose,
   expiresInMinutes
 }) => {
+  if (
+    !userId ||
+    !["email_verification", "password_reset"].includes(purpose)
+  ) {
+    throw new Error("Invalid account action token parameters");
+  }
+
+  if (
+    !Number.isInteger(expiresInMinutes) ||
+    expiresInMinutes <= 0
+  ) {
+    throw new Error("Token expiration must be a positive integer");
+  }
+
   // Invalidate older unused tokens of the same purpose.
   await AccountActionToken.updateMany(
     {
@@ -25,8 +40,10 @@ export const generateActionToken = async ({
     }
   );
 
+  // Generate a cryptographically secure random token.
   const rawToken = crypto.randomBytes(32).toString("hex");
 
+  // Store only its SHA-256 hash.
   const tokenHash = crypto
     .createHash("sha256")
     .update(rawToken)
@@ -46,13 +63,16 @@ export const generateActionToken = async ({
   return rawToken;
 };
 
+// Consume an account-action token exactly once.
 export const consumeActionToken = async ({
   token,
-  purpose
+  purpose,
+  session = null
 }) => {
   if (
     typeof token !== "string" ||
-    !/^[a-f0-9]{64}$/i.test(token)
+    !/^[a-f0-9]{64}$/i.test(token) ||
+    !["email_verification", "password_reset"].includes(purpose)
   ) {
     throw createActionError("Invalid or expired link");
   }
@@ -74,7 +94,8 @@ export const consumeActionToken = async ({
       $set: { usedAt: new Date() }
     },
     {
-      returnDocument: "after"
+      returnDocument: "after",
+      ...(session ? { session } : {})
     }
   );
 

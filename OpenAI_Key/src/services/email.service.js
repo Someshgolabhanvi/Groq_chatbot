@@ -1,29 +1,66 @@
 
 import { Resend } from "resend";
+import config from "../config/config.js";
 
-const resend = new Resend(process.env.RESEND_API_KEY);
+import logger, {
+  getSafeErrorMetadata
+} from "../utils/logger.js";
+
+const resend = new Resend(config.email.apiKey);
 
 export const sendEmail = async ({ to, subject, html, text }) => {
-  if (!process.env.RESEND_API_KEY) {
+  if (!config.email.apiKey) {
     throw new Error("RESEND_API_KEY is not configured");
   }
 
-  if (!process.env.RESEND_FROM_EMAIL) {
+  if (!config.email.fromEmail) {
     throw new Error("RESEND_FROM_EMAIL is not configured");
   }
 
-  const { data, error } = await resend.emails.send({
-    from: process.env.RESEND_FROM_EMAIL,
-    to,
-    subject,
-    html,
-    text
-  });
+  try {
+    const { data, error } = await resend.emails.send({
+      from: config.email.fromEmail,
+      to,
+      subject,
+      html,
+      text
+    });
 
-  if (error) {
-    console.error("Email provider error:", error);
+    if (error) {
+      logger.error(
+        {
+          provider: "resend",
+          ...getSafeErrorMetadata(error)
+        },
+        "Email delivery failed"
+      );
+
+      throw new Error("Unable to send email");
+    }
+
+    logger.debug(
+      {
+        provider: "resend",
+        operation: "email_delivery"
+      },
+      "Email delivered successfully"
+    );
+
+    return data;
+  } catch (error) {
+    // Avoid logging the original provider error or email contents.
+    if (error.message === "Unable to send email") {
+      throw error;
+    }
+
+    logger.error(
+      {
+        provider: "resend",
+        ...getSafeErrorMetadata(error)
+      },
+      "Email service request failed"
+    );
+
     throw new Error("Unable to send email");
   }
-
-  return data;
 };

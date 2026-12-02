@@ -15,23 +15,26 @@ import {
 
 import { authenticate } from "../middleware/auth.middleware.js";
 
+import {
+  authRateLimiter,
+  accountActionRateLimiter
+} from "../middleware/rateLimit.middleware.js";
+
 const router = express.Router();
 
-// Public authentication routes
-router.post("/register", register);
-router.post("/login", login);
-router.post("/refresh", refresh);
-router.post("/logout", logout);
+// Authentication endpoints: 10 requests per 15 minutes per IP.
+router.post("/register", authRateLimiter, register);
+router.post("/login", authRateLimiter, login);
+router.post("/refresh", authRateLimiter, refresh);
+router.post("/logout", authRateLimiter, logout);
 
-// Email verification
-router.post("/verify-email", verifyEmail);
-router.post("/resend-verification", resendVerification);
+// Account action endpoints: 5 requests per hour per IP.
+router.post("/verify-email", accountActionRateLimiter, verifyEmail);
+router.post("/resend-verification", accountActionRateLimiter, resendVerification);
+router.post("/forgot-password", accountActionRateLimiter, forgotPassword);
+router.post("/reset-password", accountActionRateLimiter, resetPassword);
 
-// Password recovery
-router.post("/forgot-password", forgotPassword);
-router.post("/reset-password", resetPassword);
-
-// Protected route
+// Protected endpoint.
 router.get("/me", authenticate, getCurrentUser);
 
 export default router;

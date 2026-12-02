@@ -1,12 +1,14 @@
-
+import { lazy, Suspense } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
-import { oneDark } from "react-syntax-highlighter/dist/esm/styles/prism";
 
 interface Props {
   content: string;
 }
+
+const LazyCodeBlockRenderer = lazy(
+  () => import("./CodeBlockRenderer")
+);
 
 function MarkdownRenderer({ content }: Props) {
   const copyCode = async (code: string) => {
@@ -31,7 +33,7 @@ function MarkdownRenderer({ content }: Props) {
           },
 
           code({ className, children, ...props }) {
-            const match = /language-(\w+)/.exec(className || "");
+            const match = /language-([\w-]+)/.exec(className || "");
             const code = String(children).replace(/\n$/, "");
 
             if (!match) {
@@ -50,25 +52,24 @@ function MarkdownRenderer({ content }: Props) {
                   <button
                     type="button"
                     className="copy-code-button"
-                    onClick={() => copyCode(code)}
+                    onClick={() => void copyCode(code)}
                   >
                     Copy code
                   </button>
                 </div>
 
-                <SyntaxHighlighter
-                  language={match[1]}
-                  style={oneDark}
-                  PreTag="div"
-                  customStyle={{
-                    margin: 0,
-                    borderRadius: "0 0 10px 10px",
-                    padding: "16px",
-                    fontSize: "13px"
-                  }}
+                <Suspense
+                  fallback={
+                    <pre className="inline-code">
+                      <code>{code}</code>
+                    </pre>
+                  }
                 >
-                  {code}
-                </SyntaxHighlighter>
+                  <LazyCodeBlockRenderer
+                    language={match[1]}
+                    code={code}
+                  />
+                </Suspense>
               </>
             );
           }

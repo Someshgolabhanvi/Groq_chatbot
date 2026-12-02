@@ -1,3 +1,4 @@
+
 import express from "express";
 
 import {
@@ -14,12 +15,26 @@ import {
 
 import { authenticate } from "../middleware/auth.middleware.js";
 
+import {
+  authenticatedApiIpRateLimiter,
+  authenticatedApiUserRateLimiter,
+  chatRateLimiter,
+  chatStreamRateLimiter,
+  conversationRateLimiter
+} from "../middleware/rateLimit.middleware.js";
+
 const router = express.Router();
 
 // All chat and conversation endpoints require authentication.
 router.use(authenticate);
 
-// Conversation history
+// Apply general API limits after authentication.
+router.use(authenticatedApiIpRateLimiter);
+router.use(authenticatedApiUserRateLimiter);
+
+// Conversation history and management.
+router.use("/conversations", conversationRateLimiter);
+
 router.get("/conversations", handleGetConversations);
 
 router.get(
@@ -37,9 +52,10 @@ router.delete(
   handleDeleteConversation
 );
 
-// Chat
-router.post("/", handleChat);
+// Chat generation.
+router.post("/", chatRateLimiter, handleChat);
 
-router.post("/stream", handleChatStream);
+// Streaming chat generation.
+router.post("/stream", chatStreamRateLimiter, handleChatStream);
 
 export default router;

@@ -1,5 +1,10 @@
 import mongoose from "mongoose";
 import Memory from "../models/memory.model.js";
+import { generateEmbedding } from "./embedding.service.js";
+import config from "../config/config.js";
+import logger, {
+  getSafeErrorMetadata
+} from "../utils/logger.js";
 
 const validateUserId = (userId) => {
   if (!userId) {
@@ -9,6 +14,57 @@ const validateUserId = (userId) => {
 
 const escapeRegex = (text) => {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+};
+
+const getEmbeddingUpdate = async (
+  content,
+  existingMemory = null
+) => {
+  const embeddingModel = config.embeddings.model;
+
+  const hasValidEmbedding =
+    Array.isArray(existingMemory?.embedding) &&
+    existingMemory.embedding.length === config.embeddings.dimensions &&
+    existingMemory.embedding.every(Number.isFinite);
+
+  // Reuse the existing embedding if content and model are unchanged.
+  if (
+    existingMemory?.content === content &&
+    hasValidEmbedding &&
+    existingMemory.embeddingModel === embeddingModel
+  ) {
+    return {
+      set: {},
+      unset: {}
+    };
+  }
+
+  try {
+    const embedding = await generateEmbedding(content);
+
+    return {
+      set: {
+        embedding,
+        embeddingModel
+      },
+      unset: {}
+    };
+  } catch (error) {
+    // Memory saving should continue even if Ollama is unavailable.
+   logger.warn(
+      getSafeErrorMetadata(error),
+      "Memory embedding generation failed; continuing without embedding"
+    );
+
+    // Remove any outdated embedding.
+    return {
+      set: {},
+      unset: {
+        embedding: 1,
+        embeddingModel: 1
+      }
+    };
+  }
 };
 
 
@@ -31,22 +87,48 @@ const getActiveMemoryFilter = (userId) => ({
 
 // Retrieve all memories belonging to one user.
 
-export const listMemories = async (userId) => {
+
+export const listMemories = async (
+  userId,
+  { page = 1, limit = 50 } = {}
+) => {
   validateUserId(userId);
 
-  return Memory.find(getActiveMemoryFilter(userId))
-    .sort({ createdAt: -1 })
-    .lean();
+  const filter = getActiveMemoryFilter(userId);
+  const skip = (page - 1) * limit;
+
+  const [memories, total] = await Promise.all([
+    Memory.find(filter)
+      .sort({ createdAt: -1, _id: -1 })
+      .skip(skip)
+      .limit(limit)
+      .lean(),
+
+    Memory.countDocuments(filter)
+  ]);
+
+  return {
+    memories,
+    pagination: {
+      page,
+      limit,
+      total,
+      pages: Math.ceil(total / limit)
+    }
+  };
 };
+
 
 
 // Retrieve relevant memories belonging to one user.
 
 
+
 export const getMemories = async (
   userId,
   query,
-  limit = 5
+  limit = 5,
+  { signal } = {}
 ) => {
   validateUserId(userId);
 
@@ -54,12 +136,89 @@ export const getMemories = async (
     return [];
   }
 
-  const memories = await Memory.find(
+  const normalizedQuery = query.trim();
+
+  const safeLimit = Number.isInteger(limit)
+    ? Math.min(Math.max(limit, 1), 20)
+    : 5;
+
+  // Start embedding generation and keyword-candidate retrieval together.
+  // The keyword query does not depend on Ollama, so this removes avoidable
+  // serial waiting from the chat request path.
+  const embeddingPromise = generateEmbedding(normalizedQuery, { signal })
+    .catch((error) => {
+      if (!signal?.aborted) {
+        logger.warn(
+          getSafeErrorMetadata(error),
+          "Query embedding generation failed"
+        );
+      }
+      return null;
+    });
+
+  const memoriesPromise = Memory.find(
     getActiveMemoryFilter(userId)
   )
-    .sort({ updatedAt: -1 })
+    .select("_id content category importance updatedAt createdAt memoryType expiresAt")
+    .maxTimeMS(10000)
     .lean();
 
+  const [queryEmbedding, memories] = await Promise.all([
+    embeddingPromise,
+    memoriesPromise
+  ]);
+
+  if (signal?.aborted) return [];
+
+  // Retrieve semantic matches from Atlas Vector Search.
+  let vectorScores = new Map();
+
+  if (queryEmbedding) {
+    try {
+      const vectorResults = await Memory.aggregate([
+        {
+          $vectorSearch: {
+            index: "vector_index",
+            path: "embedding",
+            queryVector: queryEmbedding,
+            numCandidates: 100,
+            limit: 50,
+            filter: {
+              userId: new mongoose.Types.ObjectId(String(userId))
+            }
+          }
+        },
+        {
+          $project: {
+            _id: 1,
+            score: {
+              $meta: "vectorSearchScore"
+            }
+          }
+        }
+      ]).option({ maxTimeMS: 5000 });
+
+      vectorScores = new Map(
+        vectorResults.map((item) => [
+          String(item._id),
+          item.score
+        ])
+      );
+    } catch (error) {
+      logger.error(
+        getSafeErrorMetadata(error),
+        "Vector memory search failed"
+      );
+    }
+  }
+
+  // The parallel keyword query selects only fields used by scoring and
+  // excludes 768-dimensional vectors, reducing network and heap usage.
+  if (!memories.length) {
+    return [];
+  }
+
+  // 4. Extract meaningful keywords.
   const stopWords = new Set([
     "the", "is", "are", "was", "were",
     "what", "when", "where", "which",
@@ -86,13 +245,10 @@ export const getMemories = async (
   };
 
   const queryKeywords = [
-    ...new Set(getKeywords(query))
+    ...new Set(getKeywords(normalizedQuery))
   ];
 
-  if (!queryKeywords.length) {
-    return [];
-  }
-
+  // 5. Calculate hybrid relevance scores.
   const importanceScores = {
     high: 6,
     medium: 4,
@@ -116,6 +272,9 @@ export const getMemories = async (
       0
     );
 
+    const semanticScore =
+      vectorScores.get(String(memory._id)) ?? 0;
+
     const importanceScore =
       importanceScores[memory.importance] ?? 4;
 
@@ -133,27 +292,30 @@ export const getMemories = async (
       1 - ageInMs / THIRTY_DAYS
     );
 
-    // Relevance has the highest influence.
-    // Importance and recency break comparable relevance.
+    // Combine keyword relevance, semantic similarity,
+    // importance, and recency.
     const priorityScore =
-      relevanceScore * 100 +
+      relevanceScore * 50 +
+      semanticScore * 100 +
       importanceScore * 2 +
       recencyScore;
 
     return {
       ...memory,
       relevanceScore,
+      semanticScore,
       priorityScore,
       memoryDate
     };
   });
 
-  const safeLimit = Number.isInteger(limit)
-    ? Math.min(Math.max(limit, 1), 20)
-    : 5;
-
+  // 6. Keep memories matching either retrieval method.
   return scoredMemories
-    .filter((memory) => memory.relevanceScore > 0)
+    .filter(
+      (memory) =>
+        memory.relevanceScore > 0 ||
+        memory.semanticScore > 0
+    )
     .sort((a, b) => {
       return (
         b.priorityScore - a.priorityScore ||
@@ -163,6 +325,7 @@ export const getMemories = async (
     .slice(0, safeLimit)
     .map(({
       relevanceScore,
+      semanticScore,
       priorityScore,
       memoryDate,
       ...memory
@@ -191,6 +354,7 @@ const getDefaultImportance = (category, memoryType) => {
 
   return importanceMap[category] || "medium";
 };
+
 
 export const saveMemory = async (
   userId,
@@ -256,17 +420,35 @@ export const saveMemory = async (
 
   // Keyed memory upsert.
   if (memoryKey) {
+    const filter = {
+      userId,
+      memoryKey
+    };
+
+    const existingMemory = await Memory.findOne(filter)
+      .select("content embedding embeddingModel")
+      .lean();
+
+    const embeddingUpdate = await getEmbeddingUpdate(
+      normalizedContent,
+      existingMemory
+    );
+
+    const update = {
+      $set: {
+        ...memoryFields,
+        memoryKey,
+        ...embeddingUpdate.set
+      }
+    };
+
+    if (Object.keys(embeddingUpdate.unset).length > 0) {
+      update.$unset = embeddingUpdate.unset;
+    }
+
     return Memory.findOneAndUpdate(
-      {
-        userId,
-        memoryKey
-      },
-      {
-        $set: {
-          ...memoryFields,
-          memoryKey
-        }
-      },
+      filter,
+      update,
       {
         upsert: true,
         returnDocument: "after",
@@ -290,22 +472,42 @@ export const saveMemory = async (
           memoryType: "temporary"
         };
 
+  const filter = {
+    userId,
+    category,
+    content: {
+      $regex: `^${escapedContent}$`,
+      $options: "i"
+    },
+    ...memoryTypeFilter
+  };
+
+  const existingMemory = await Memory.findOne(filter)
+    .select("content embedding embeddingModel")
+    .lean();
+
+  const embeddingUpdate = await getEmbeddingUpdate(
+    normalizedContent,
+    existingMemory
+  );
+
+  const update = {
+    $set: {
+      ...memoryFields,
+      ...embeddingUpdate.set
+    },
+    $setOnInsert: {
+      userId
+    }
+  };
+
+  if (Object.keys(embeddingUpdate.unset).length > 0) {
+    update.$unset = embeddingUpdate.unset;
+  }
+
   return Memory.findOneAndUpdate(
-    {
-      userId,
-      category,
-      content: {
-        $regex: `^${escapedContent}$`,
-        $options: "i"
-      },
-      ...memoryTypeFilter
-    },
-    {
-      $set: memoryFields,
-      $setOnInsert: {
-        userId
-      }
-    },
+    filter,
+    update,
     {
       upsert: true,
       returnDocument: "after",
@@ -313,6 +515,7 @@ export const saveMemory = async (
     }
   ).lean();
 };
+
 
 
 // Delete a memory using its key and matching content.
@@ -375,16 +578,13 @@ export const deleteMemoryByContent = async (userId, target) => {
     return null;
   }
 
-  const normalizedTarget = target.trim();
-  const escapedTarget = escapeRegex(normalizedTarget);
+  const escapedTarget = escapeRegex(target.trim());
 
-  // Only search skill memories.
-  // Match the complete skill name in the expected memory format.
+  // Search across all memory categories for this user.
   const matchingMemories = await Memory.find({
     userId,
-    category: "skills",
     content: {
-      $regex: `^I know\\s+${escapedTarget}[.!?]*$`,
+      $regex: escapedTarget,
       $options: "i"
     }
   })
@@ -392,21 +592,18 @@ export const deleteMemoryByContent = async (userId, target) => {
     .limit(2)
     .lean();
 
-  // Never guess if multiple memories match.
+  // Avoid deleting the wrong memory when multiple records match.
   if (matchingMemories.length > 1) {
     return { ambiguous: true };
   }
 
-  // Nothing to delete.
   if (matchingMemories.length === 0) {
     return null;
   }
 
-  // Delete only the exact matching user's memory.
   return Memory.findOneAndDelete({
     _id: matchingMemories[0]._id,
-    userId,
-    category: "skills"
+    userId
   }).lean();
 };
 
@@ -431,7 +628,7 @@ export const updateMemoryByCategory = async (
       userId,
       memoryKey
     })
-      .select("_id")
+      .select("_id content embedding embeddingModel")
       .limit(2)
       .lean();
   }
@@ -442,7 +639,7 @@ export const updateMemoryByCategory = async (
       userId,
       category
     })
-      .select("_id")
+      .select("_id content embedding embeddingModel")
       .limit(2)
       .lean();
   }
@@ -461,7 +658,7 @@ export const updateMemoryByCategory = async (
           /\b\d+(?:\.\d+)?\s*(?:years?|yrs?)\b.*\b(?:experience|exp)\b|\b(?:experience|exp)\b.*\b\d+(?:\.\d+)?\s*(?:years?|yrs?)\b/i
       }
     })
-      .select("_id")
+      .select("_id content embedding embeddingModel")
       .limit(2)
       .lean();
   }
@@ -473,20 +670,34 @@ export const updateMemoryByCategory = async (
 
   const normalizedContent = content.trim().replace(/\s+/g, " ");
 
-  // 5. Update the single matching memory.
+  // 5. Update the single matching memory..
   if (existingMemories.length === 1) {
+    const existingMemory = existingMemories[0];
+
+    const embeddingUpdate = await getEmbeddingUpdate(
+      normalizedContent,
+      existingMemory
+    );
+
+    const update = {
+      $set: {
+        content: normalizedContent,
+        category,
+        ...(memoryKey ? { memoryKey } : {}),
+        ...embeddingUpdate.set
+      }
+    };
+
+    if (Object.keys(embeddingUpdate.unset).length > 0) {
+      update.$unset = embeddingUpdate.unset;
+    }
+
     return Memory.findOneAndUpdate(
       {
-        _id: existingMemories[0]._id,
+        _id: existingMemory._id,
         userId
       },
-      {
-        $set: {
-          content: normalizedContent,
-          category,
-          ...(memoryKey ? { memoryKey } : {})
-        }
-      },
+      update,
       {
         returnDocument: "after",
         runValidators: true
@@ -502,4 +713,67 @@ export const updateMemoryByCategory = async (
     memoryKey
   );
 };
+
+
+export const replaceMemoryValue = async (
+  userId,
+  oldValue,
+  newValue
+) => {
+  validateUserId(userId);
+
+  const escapedValue = escapeRegex(oldValue);
+
+  const matches = await Memory.find({
+    userId,
+    content: {
+      $regex: `\\bis\\s+${escapedValue}[.!?]*$`,
+      $options: "i"
+    }
+  })
+    .select("_id content embedding embeddingModel")
+    .limit(2)
+    .lean();
+
+  if (matches.length > 1) {
+    return { ambiguous: true };
+  }
+
+  if (matches.length === 0) {
+    return null;
+  }
+
+  const existingMemory = matches[0];
+
+  const updatedContent = existingMemory.content.replace(
+    new RegExp(escapedValue, "i"),
+    newValue
+  );
+
+  const embeddingUpdate = await getEmbeddingUpdate(
+    updatedContent,
+    existingMemory
+  );
+
+  const update = {
+    $set: {
+      content: updatedContent,
+      ...embeddingUpdate.set
+    }
+  };
+
+  if (Object.keys(embeddingUpdate.unset).length > 0) {
+    update.$unset = embeddingUpdate.unset;
+  }
+
+  return Memory.findOneAndUpdate(
+    { _id: existingMemory._id, userId },
+    update,
+    {
+      returnDocument: "after",
+      runValidators: true
+    }
+  ).lean();
+};
+
 
