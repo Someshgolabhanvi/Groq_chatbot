@@ -27,13 +27,13 @@ export const sendEmail = async ({ to, subject, html, text }) => {
     });
 
     if (error) {
-      logger.error(
-        {
-          provider: "resend",
-          ...getSafeErrorMetadata(error)
-        },
-        "Email delivery failed"
-      );
+      logger.error({
+        provider: "resend",
+        errorName: error.name,
+        errorMessage: error.message,
+        errorStatusCode: error.statusCode,
+        errorCode: error.code
+      }, "Email delivery failed");
 
       throw new Error("Unable to send email");
     }
