@@ -233,3 +233,70 @@
   border-color: #276b42;
   color: #a8e5ba;
 }
+
+
+/* Password input with visibility toggle */
+.password-input-wrapper {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+
+.password-input-wrapper input {
+  width: 100%;
+  padding-right: 48px;
+}
+
+.password-visibility-button {
+  position: absolute;
+  right: 5px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition:
+    color 0.2s ease,
+    background 0.2s ease;
+}
+
+.password-visibility-button:hover {
+  color: var(--text-primary);
+  background: var(--surface-hover);
+}
+
+.password-visibility-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.password-visibility-button svg {
+  display: block;
+  pointer-events: none;
+}
+
+.password-input-wrapper input:focus {
+  position: relative;
+  z-index: 0;
+}
+
+/* Keep the custom React password visibility button.
+   Hide browser-native password reveal controls. */
+.password-input-wrapper input::-ms-reveal,
+.password-input-wrapper input::-ms-clear {
+  display: none;
+}
+
+.password-input-wrapper input::-webkit-credentials-auto-fill-button {
+  visibility: hidden;
+  display: none !important;
+  pointer-events: none;
+}

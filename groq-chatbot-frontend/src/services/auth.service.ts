@@ -20,9 +20,10 @@ interface AuthResponse {
   user: AuthUser;
 }
 
-interface RegisterResponse {
+export interface RegisterResponse {
   success: boolean;
   message: string;
+  requiresVerification?: boolean;
 }
 
 interface MeResponse {
@@ -110,4 +111,11 @@ export const resetPassword = async (
     "/reset-password",
     { token, password }
   );
+};
+
+export const deleteAccount = async (password: string) => {
+  return apiRequest<MessageResponse>("/api/auth/me", {
+    method: "DELETE",
+    body: JSON.stringify({ password })
+  });
 };

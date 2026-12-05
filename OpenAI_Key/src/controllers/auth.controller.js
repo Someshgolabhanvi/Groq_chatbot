@@ -1,4 +1,9 @@
 
+import Conversation from "../models/conversation.model.js";
+import Memory from "../models/memory.model.js";
+import RefreshToken from "../models/refreshToken.model.js";
+import { comparePassword } from "../utils/password.util.js";
+
 import mongoose from "mongoose";
 import User from "../models/user.model.js";
 import { hashPassword } from "../utils/password.util.js";
@@ -26,6 +31,7 @@ import config from "../config/config.js";
 import logger, {
   getSafeErrorMetadata
 } from "../utils/logger.js";
+
 
 export const register = async (req, res) => {
   try {
@@ -69,25 +75,37 @@ export const register = async (req, res) => {
       });
     }
 
-    const user = await registerUser({
+    const { user, isExistingUnverified } = await registerUser({
       name: normalizedName,
       email: normalizedEmail,
       password
     });
 
+    let emailSent = true;
+
     try {
       await sendVerificationEmail(user);
     } catch (emailError) {
-      // Account is already created. The user can request another link.
+      emailSent = false;
+
       logger.warn(
         getSafeErrorMetadata(emailError),
         "Verification email delivery failed"
       );
     }
 
-    return res.status(201).json({
+    const message = emailSent
+      ? isExistingUnverified
+        ? "An unverified account already exists. A new verification email has been sent."
+        : "Account created. Please check your email to verify your account."
+      : isExistingUnverified
+        ? "Your account is still unverified, but we couldn't send the email. Please use Resend verification email to try again."
+        : "Account created, but we couldn't send the verification email. Please use Resend verification email to try again.";
+
+    return res.status(isExistingUnverified ? 200 : 201).json({
       success: true,
-      message: "Account created. Please check your email to verify your account."
+      message,
+      requiresVerification: true
     });
   } catch (error) {
     logger.error(
@@ -106,6 +124,7 @@ export const register = async (req, res) => {
     });
   }
 };
+
 
 export const login = async (req, res) => {
   try {
@@ -210,6 +229,95 @@ export const getCurrentUser = async (req, res) => {
     user: req.user
   });
 };
+
+
+export const deleteAccount = async (req, res) => {
+  const { password } = req.body;
+
+  if (typeof password !== "string" || !password.length) {
+    return res.status(400).json({
+      success: false,
+      message: "Current password is required"
+    });
+  }
+
+  const session = await mongoose.startSession();
+
+  try {
+    let passwordValid = false;
+
+    await session.withTransaction(async () => {
+      const user = await User.findById(req.user.id)
+        .select("+password")
+        .session(session);
+
+      if (!user) {
+        const error = new Error("Account not found");
+        error.statusCode = 404;
+        throw error;
+      }
+
+      passwordValid = await comparePassword(password, user.password);
+
+      // Do not delete anything if password verification fails.
+      if (!passwordValid) return;
+
+      // Delete all data belonging to this user.
+      await Conversation.deleteMany(
+        { userId: req.user.id },
+        { session }
+      );
+
+      await Memory.deleteMany(
+        { userId: req.user.id },
+        { session }
+      );
+
+      await RefreshToken.deleteMany(
+        { userId: req.user.id },
+        { session }
+      );
+
+      // Delete the user only after related data is removed.
+      await User.deleteOne(
+        { _id: req.user.id },
+        { session }
+      );
+    });
+
+    if (!passwordValid) {
+      return res.status(401).json({
+        success: false,
+        message: "Incorrect password"
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Your account and associated data have been permanently deleted"
+    });
+  } catch (error) {
+    if (error.statusCode === 404) {
+      return res.status(404).json({
+        success: false,
+        message: error.message
+      });
+    }
+
+    logger.error(
+      getSafeErrorMetadata(error),
+      "Account deletion failed"
+    );
+
+    return res.status(500).json({
+      success: false,
+      message: "Something went wrong while deleting your account"
+    });
+  } finally {
+    await session.endSession();
+  }
+};
+
 
 export const logout = async (req, res) => {
   try {

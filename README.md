@@ -1,91 +1,105 @@
 <div align="center">
-
+ 
 # 🤖 Groq AI Chatbot
-
-**A full-stack, MERN-based AI chatbot with real-time streaming, persistent user memory, and Retrieval-Augmented Generation (RAG).**
-
-`React 19` · `TypeScript` · `Vite` · `Node.js` · `Express 5` · `MongoDB Atlas` · `Groq` · `Ollama`
-
-[Features](#-features) · [Architecture](#-architecture) · [Quick Start](#-quick-start) · [API](#-api-reference) · [Roadmap](#-roadmap)
-
+ 
+**A production-deployed, full-stack AI chatbot with real-time streaming, persistent user memory, and Retrieval-Augmented Generation (RAG).**
+ 
+`React 19` · `TypeScript` · `Vite` · `Node.js` · `Express 5` · `MongoDB Atlas` · `Groq` · `Cloudflare Workers AI`
+ 
+### 🌐 [Live Demo → smart-groq-chatbot.vercel.app](https://smart-groq-chatbot.vercel.app/)
+ 
+[Features](#-features) · [Architecture](#-system-architecture) · [Getting Started](#-getting-started) · [API](#-api-reference) · [Deployment](#-production-deployment)
+ 
 </div>
-
+ 
 ---
-
+ 
 ## 📖 Table of Contents
-
+ 
 1. [Overview](#-overview)
 2. [Features](#-features)
-3. [Architecture](#-architecture)
-4. [Tech Stack](#-tech-stack)
+3. [Tech Stack](#-tech-stack)
+4. [System Architecture](#-system-architecture)
 5. [Project Structure](#-project-structure)
 6. [Backend Design](#-backend-design)
 7. [Frontend Design](#-frontend-design)
-8. [Authentication & Authorization](#-authentication--authorization)
-9. [AI Integration & Streaming](#-ai-integration--streaming)
-10. [Conversation Management](#-conversation-management)
-11. [Memory System](#-memory-system)
-12. [RAG & Vector Search](#-rag--vector-search)
-13. [Database Design](#-database-design)
-14. [Security](#-security)
-15. [Logging & Monitoring](#-logging--monitoring)
-16. [API Reference](#-api-reference)
-17. [Environment Configuration](#-environment-configuration)
-18. [Quick Start](#-quick-start)
-19. [Scripts & Commands](#-scripts--commands)
-20. [Testing & QA](#-testing--qa)
+8. [Authentication & Account Security](#-authentication--account-security)
+9. [AI Chat & Streaming](#-ai-chat--streaming)
+10. [Persistent Memory](#-persistent-memory)
+11. [RAG & Vector Search](#-rag--vector-search)
+12. [Database Design](#-database-design)
+13. [Security](#-security)
+14. [Logging & Monitoring](#-logging--monitoring)
+15. [API Reference](#-api-reference)
+16. [Environment Configuration](#-environment-configuration)
+17. [Getting Started](#-getting-started)
+18. [Scripts & Commands](#-scripts--commands)
+19. [Testing & QA](#-testing--qa)
+20. [Production Deployment](#-production-deployment)
 21. [Troubleshooting](#-troubleshooting)
-22. [Roadmap](#-roadmap)
-23. [Project Status](#-project-status)
-
+22. [Roadmap & Project Status](#-roadmap--project-status)
+ 
 ---
-
+ 
 ## 🌟 Overview
-
-Groq AI Chatbot lets users talk to large language models through a modern web interface. It supports authenticated conversations, token-by-token response streaming, long-term per-user memory, and semantic retrieval using locally generated embeddings.
-
-### Goals
-
-- Build a complete full-stack AI application.
-- Understand how LLM APIs integrate with backend services.
-- Implement secure authentication and session management.
-- Build persistent conversation and memory systems.
-- Understand embeddings and vector search.
-- Implement RAG-based contextual retrieval.
-- Prepare the application for production deployment.
-
+ 
+Groq AI Chatbot is a full-stack application that lets users chat with large language models through a modern web interface. It supports secure authentication, token-by-token response streaming, conversation management, long-term per-user memory, and semantic retrieval of that memory across conversations.
+ 
+The application is deployed with the frontend on **Vercel**, the backend on **Render**, and **MongoDB Atlas** for persistent storage.
+ 
 ---
-
+ 
 ## ✨ Features
-
+ 
 | Area | Highlights |
 |---|---|
-| 🔐 **Authentication** | Register / login / logout, JWT access + refresh tokens, refresh-token rotation, email verification (with resend), forgot / reset password, `/me` profile endpoint |
-| 💬 **AI Chat** | Groq-powered responses, SSE streaming, stop generation, retry failed requests, regenerate responses, Markdown (GFM) rendering, syntax-highlighted code, copy response |
-| 🗂️ **Conversations** | Create, list, view, rename, delete; auto-generated titles and summaries; strict per-user isolation |
-| 🧠 **Memory** | Persistent per-user memory, temporary memory with expiry, categories, importance levels, correction and conflict resolution, automatic exclusion of expired memories |
-| 🔎 **AI & RAG** | Local embeddings via Ollama (`nomic-embed-text`, 768 dimensions), MongoDB Atlas Vector Search, semantic retrieval architecture |
-| 🎨 **UI** | React chat interface, auth screens, sidebar navigation, dark / light themes, reusable dialogs, lazy-loaded syntax highlighting |
-
+| 💬 **AI Chat** | Groq-powered conversations, SSE streaming, stop generation, regenerate and continue responses, titles and summaries, Markdown rendering, syntax-highlighted code, copy responses, error handling and retry |
+| 🔐 **Authentication** | Registration and login, JWT access tokens, refresh-token sessions with rotation, logout and session invalidation, email verification (with resend), forgot / reset password, protected routes |
+| 🛡️ **Account Security** | Password hashing, expiring account-action tokens, **account deletion with password confirmation**, strict per-user data isolation |
+| 🗂️ **Conversations** | Create, persist, retrieve, rename, and delete conversations; auto-generated titles and summaries; isolation between users |
+| 🧠 **Persistent Memory** | Cross-conversation memory, categories, permanent and temporary types, automatic expiry, importance levels, conflict resolution, user-scoped retrieval |
+| 🔎 **RAG** | Embeddings via Cloudflare Workers AI, storage in MongoDB Atlas, Atlas Vector Search retrieval, retrieved context added to Groq prompts, cross-conversation retrieval |
+| 🎨 **User Interface** | Responsive chat UI, dark / light themes, reusable dialogs, loading and streaming states, auth screens, conversation sidebar and settings |
+ 
 ---
-
-## 🏗️ Architecture
-
-The project uses a decoupled frontend / backend architecture. The backend orchestrates authentication, chat, memory, embeddings, and email.
-
-### System Architecture
-
+ 
+## 🧰 Tech Stack
+ 
+| Layer | Technology |
+|---|---|
+| Frontend | React, TypeScript, Vite, CSS |
+| State Management | React state and context |
+| Backend | Node.js, Express |
+| Database | MongoDB Atlas, Mongoose |
+| AI Chat Provider | Groq API (via OpenAI-compatible SDK) |
+| Embedding Provider | Cloudflare Workers AI |
+| Embedding Model | `@cf/baai/bge-base-en-v1.5` (768 dimensions) |
+| Vector Search | MongoDB Atlas Vector Search |
+| Authentication | JWT, bcrypt |
+| Email | Resend |
+| Logging | Pino |
+| Security | Helmet, express-rate-limit |
+| Markdown / Code | react-markdown, remark-gfm, react-syntax-highlighter |
+| Linting | Oxlint |
+| Frontend Deployment | Vercel |
+| Backend Deployment | Render |
+| Version Control | Git and GitHub |
+ 
+---
+ 
+## 🏗️ System Architecture
+ 
 ```mermaid
 flowchart TB
     User([👤 User])
-
-    subgraph Client["Client"]
-        Frontend["React 19 + TypeScript<br/>(Vite)"]
+ 
+    subgraph Vercel["Vercel"]
+        Frontend["React + TypeScript<br/>Frontend"]
     end
-
-    subgraph Server["Backend - Node.js + Express 5"]
+ 
+    subgraph Render["Render"]
         direction TB
-        MW["Middleware<br/>Request Context · Helmet · CORS<br/>Rate Limit · Auth"]
+        MW["Middleware<br/>Request Context · Helmet · CORS<br/>Rate Limit · JWT Auth"]
         Routes["Routes"]
         Controllers["Controllers"]
         subgraph Services["Services"]
@@ -99,97 +113,75 @@ flowchart TB
         end
         MW --> Routes --> Controllers --> Services
     end
-
+ 
     subgraph External["External Services"]
-        Groq["Groq LLM API<br/>(OpenAI-compatible)"]
-        Ollama["Ollama<br/>nomic-embed-text"]
+        Groq["Groq API<br/>LLM"]
+        CF["Cloudflare Workers AI<br/>bge-base-en-v1.5"]
         Resend["Resend<br/>Email"]
     end
-
-    subgraph Data["MongoDB Atlas"]
-        DB[("Collections<br/>User · Conversation · Memory<br/>RefreshToken · AccountActionToken")]
+ 
+    subgraph Atlas["MongoDB Atlas"]
+        DB[("Users · Conversations<br/>Memories · Refresh Tokens<br/>Account Action Tokens")]
         Vector[("Atlas Vector Search")]
     end
-
+ 
     User --> Frontend
-    Frontend <-->|"HTTPS / REST + SSE"| MW
-
+    Frontend <-->|"HTTPS · REST + SSE"| MW
+ 
     ChatSvc --> Groq
     SumSvc --> Groq
-    EmbSvc --> Ollama
+    EmbSvc --> CF
     MailSvc --> Resend
-
+ 
     AuthSvc --> DB
     ConvSvc --> DB
     MemSvc --> DB
     MemSvc --> Vector
-    EmbSvc -.-> MemSvc
     ChatSvc --> MemSvc
     ChatSvc --> ConvSvc
+    MemSvc --> EmbSvc
 ```
-
-### Request Lifecycle
-
+ 
+### Application Flow
+ 
 ```mermaid
 sequenceDiagram
     autonumber
     participant U as User
     participant F as React Frontend
-    participant M as Middleware
-    participant C as Controller
-    participant S as Service
-    participant DB as MongoDB
+    participant B as Express Backend
+    participant M as Memory Service
+    participant DB as MongoDB Atlas
     participant G as Groq
-
-    U->>F: Interacts with UI
-    F->>M: HTTP request
-    M->>M: Request ID, security headers, CORS, rate limit
-    M->>M: Validate JWT (protected routes)
-    M->>C: Forward request
-    C->>S: Invoke business logic
-    S->>DB: Read / write data
-    opt AI response required
-        S->>G: Chat completion request
-        G-->>S: Response / stream
+ 
+    U->>F: Send message
+    F->>B: Authenticated request
+    B->>B: Validate JWT and rate limits
+    B->>M: Retrieve relevant memories
+    M->>DB: Vector search (user-scoped)
+    DB-->>M: Matching memories
+    M-->>B: Memory context
+    B->>G: Conversation + memory context
+    loop Streamed chunks
+        G-->>B: Token chunk
+        B-->>F: SSE event
+        F-->>U: Update response
     end
-    S-->>C: Result
-    C-->>F: JSON response or SSE stream
-    F-->>U: Render result
+    B->>DB: Persist conversation and memory updates
 ```
-
+ 
 ---
-
-## 🧰 Tech Stack
-
-| Layer | Technology |
-|---|---|
-| Frontend | React 19, TypeScript, Vite |
-| Backend | Node.js, Express 5 |
-| Database | MongoDB Atlas, Mongoose (ODM) |
-| AI Provider | Groq (via OpenAI Node.js SDK) |
-| Embeddings | Ollama + `nomic-embed-text` |
-| Vector Search | MongoDB Atlas Vector Search |
-| Authentication | JWT, bcryptjs |
-| Email | Resend |
-| Logging | Pino |
-| Security | Helmet, express-rate-limit |
-| Markdown | react-markdown, remark-gfm |
-| Code Highlighting | react-syntax-highlighter |
-| Token Counting | js-tiktoken |
-| Linting | Oxlint |
-
----
-
+ 
 ## 📁 Project Structure
-
-The repository contains two independent applications.
-
+ 
+The project consists of two independent applications.
+ 
 ```text
 Groq_chatbot/
-├── OpenAI_Key/                      # Backend
-│   ├── server.js                    # Entry point, startup & graceful shutdown
+├── OpenAI_Key/                      # Backend (Render)
+│   ├── server.js                    # Entry point, startup and graceful shutdown
 │   ├── package.json
-│   ├── scripts/                     # Utility scripts (e.g. testEmbedding.js)
+│   ├── scripts/
 │   └── src/
 │       ├── .env                     # Environment variables (never commit)
 │       ├── app.js                   # Express app configuration
@@ -199,110 +191,96 @@ Groq_chatbot/
 │       ├── models/                  # user, conversation, memory,
 │       │                            # refreshToken, accountActionToken
 │       ├── routes/                  # auth, chat, memory
-│       ├── services/                # auth, chat, conversation.store, memory.store,
-│       │                            # memoryCorrection, embedding, summarization,
-│       │                            # refreshToken, accountAction, email, accountEmail
+│       ├── services/                # auth, chat, conversation, memory,
+│       │                            # memoryCorrection, embedding,
+│       │                            # summarization, email, refreshToken,
+│       │                            # accountAction
 │       └── utils/                   # jwt, password, logger, token, groq retry/error
 │
-├── groq-chatbot-frontend/           # Frontend
+├── groq-chatbot-frontend/           # Frontend (Vercel)
 │   ├── index.html
+│   ├── public/
 │   └── src/
-│       ├── App.tsx · main.tsx · *.css
+│       ├── App.tsx · main.tsx
 │       ├── components/              # AuthScreen, ChatInput, ChatMessage, Sidebar,
-│       │   │                        # MarkdownRenderer, CodeBlockRenderer
-│       │   └── common/              # Dialog.tsx, Dialog.css
-│       ├── context/                 # auth-context, AuthContext, useAuth
-│       ├── hooks/                   # useChat.ts
-│       ├── pages/                   # ChatPage.tsx
+│       │                            # MarkdownRenderer, CodeBlockRenderer, common/Dialog
+│       ├── context/                 # AuthContext, useAuth
+│       ├── hooks/                   # useChat
+│       ├── pages/                   # ChatPage
 │       ├── services/                # api, auth.service, chat.service
-│       └── types/                   # chat.types.ts
+│       └── types/                   # chat.types
 │
 └── README.md
 ```
-
+ 
+*This is a high-level overview; individual files may vary as the application evolves.*
+ 
 ---
-
+ 
 ## ⚙️ Backend Design
-
-The backend follows a modular, layered architecture.
-
+ 
 ```mermaid
 flowchart LR
     R["Routes<br/>Define endpoints"] --> C["Controllers<br/>HTTP in / out"]
     C --> S["Services<br/>Business logic"]
     S --> M["Models<br/>Mongoose schemas"]
-    M --> D[("MongoDB")]
-
-    MW["Middleware<br/>auth · validation<br/>rate limit · context"] -.-> R
+    M --> D[("MongoDB Atlas")]
+ 
+    MW["Middleware<br/>auth · errors<br/>rate limit · context"] -.-> R
     CFG["Config"] -.-> S
     U["Utils"] -.-> S
 ```
-
+ 
 | Layer | Responsibility |
 |---|---|
 | **Routes** | Define API endpoints |
 | **Controllers** | Handle HTTP requests and responses |
 | **Services** | Implement business logic |
 | **Models** | Define MongoDB schemas |
-| **Middleware** | Authentication, validation, request processing, rate limiting |
-| **Config** | Application and external-service configuration |
+| **Middleware** | Authentication, request processing, rate limiting, error handling |
+| **Config** | Centralized application and service configuration |
 | **Utils** | Shared helpers |
-
-**`server.js`** loads `src/.env`, validates configuration, connects to MongoDB, starts Express, and handles graceful shutdown and fatal process errors.
-
-**`src/app.js`** configures request context / IDs, Helmet, CORS, JSON body parsing, health endpoints, route mounting, not-found handling, and centralized error handling.
-
-**Design principles:** separation of concerns · reusable services · centralized error handling · centralized configuration · user-scoped data access · structured logging · graceful shutdown.
-
+ 
+**Server startup (`server.js`)** loads `src/.env`, validates configuration, connects to MongoDB, starts Express, and handles graceful shutdown and fatal process errors.
+ 
+**Application setup (`app.js`)** configures request context and IDs, Helmet, CORS, JSON body parsing, health endpoints, route mounting, not-found handling, and centralized error handling.
+ 
 ---
-
+ 
 ## 🖥️ Frontend Design
-
+ 
 ```mermaid
 flowchart TB
     Main["main.tsx"] --> App["App.tsx"]
-    App --> AuthCtx["AuthContext<br/>useAuth"]
+    App --> AuthCtx["AuthContext · useAuth"]
     AuthCtx -->|unauthenticated| AuthScreen["AuthScreen"]
     AuthCtx -->|authenticated| ChatPage["ChatPage"]
-
-    ChatPage --> Sidebar["Sidebar<br/>conversation navigation"]
+ 
+    ChatPage --> Sidebar["Sidebar<br/>conversations and settings"]
     ChatPage --> Messages["ChatMessage"]
     ChatPage --> Input["ChatInput"]
     ChatPage --> Hook["useChat<br/>chat state and logic"]
-
+ 
     Messages --> MD["MarkdownRenderer"]
     MD --> Code["CodeBlockRenderer<br/>lazy-loaded highlighter"]
-
+ 
     Hook --> ChatSvc["chat.service.ts"]
     AuthCtx --> AuthSvc["auth.service.ts"]
-    ChatSvc --> API["api.ts<br/>shared API config"]
+    ChatSvc --> API["api.ts"]
     AuthSvc --> API
 ```
-
-| File | Responsibility |
-|---|---|
-| `App.tsx` | Main application composition |
-| `main.tsx` | Entry point |
-| `ChatPage.tsx` | Chat page |
-| `useChat.ts` | Chat state and interaction logic |
-| `AuthContext.tsx` / `useAuth.ts` | Authentication context and access hook |
-| `api.ts` | Shared API configuration |
-| `auth.service.ts` / `chat.service.ts` | Auth and chat/conversation API operations |
-| `ChatMessage.tsx` / `ChatInput.tsx` | Message rendering and user input |
-| `MarkdownRenderer.tsx` / `CodeBlockRenderer.tsx` | Markdown and code rendering |
-| `Sidebar.tsx` | Conversation navigation |
-| `Dialog.tsx` | Reusable dialog (replaces browser alerts / prompts) |
-
-> ⚡ **Performance:** Lazy-loading the syntax highlighter reduced the highlighter-related chunk from ~**626.63 KB** to ~**63.14 KB** in the measured build.
-
+ 
+- Reusable components, centralized API services, TypeScript interfaces, and custom hooks.
+- Reusable dialogs replace browser alerts and prompts.
+- Dark and light themes with responsive layout.
+- Lazy-loaded syntax highlighting reduced the highlighter-related chunk from ~**626.63 KB** to ~**63.14 KB** in the measured build.
+ 
 ---
-
-## 🔐 Authentication & Authorization
-
-JSON Web Tokens secure all protected routes.
-
+ 
+## 🔐 Authentication & Account Security
+ 
 ### Login Flow
-
+ 
 ```mermaid
 sequenceDiagram
     autonumber
@@ -310,73 +288,92 @@ sequenceDiagram
     participant F as Frontend
     participant B as Backend
     participant DB as Database
-
+ 
     U->>F: Enter credentials
     F->>B: POST /api/auth/login
     B->>DB: Look up user
     DB-->>B: User record
-    B->>B: Verify password (bcryptjs)
+    B->>B: Verify password
     B->>B: Generate access + refresh tokens
     B->>DB: Store refresh session
     B-->>F: Authentication response
     F-->>U: Open chat
 ```
-
+ 
 ### Refresh Token Rotation
-
+ 
 ```mermaid
 sequenceDiagram
     autonumber
     participant F as Frontend
     participant B as Backend
     participant DB as Database
-
+ 
     F->>B: Request with expired access token
     B-->>F: 401 Unauthorized
-    F->>B: POST /api/auth/refresh (refresh token)
+    F->>B: POST /api/auth/refresh
     B->>DB: Validate refresh session
     B->>DB: Rotate - revoke old, store new
     B-->>F: New access + refresh tokens
     F->>B: Retry original request
 ```
-
-### Email Verification & Password Reset
-
+ 
+### Email Verification & Password Recovery
+ 
 ```mermaid
 flowchart LR
-    A["Register / Forgot password"] --> B["Create account action token<br/>(with expiry)"]
+    A["Register / Forgot password"] --> B["Create expiring<br/>account action token"]
     B --> C["Send email via Resend"]
-    C --> D["User clicks link"]
+    C --> D["User opens link"]
     D --> E["Backend validates token"]
     E --> F["Email verified /<br/>Password reset"]
 ```
-
+ 
+### Account Deletion
+ 
+Users can delete their account with `DELETE /api/auth/me`. The request requires authentication **and password confirmation**.
+ 
+```mermaid
+flowchart TD
+    A["DELETE /api/auth/me"] --> B{"Authenticated?"}
+    B -->|No| X["Rejected"]
+    B -->|Yes| C{"Password confirmed?"}
+    C -->|No| X
+    C -->|Yes| D["Delete conversations"]
+    D --> E["Delete memories"]
+    E --> F["Delete refresh-token sessions"]
+    F --> G["Delete user account"]
+    G --> H["Account fully removed"]
+```
+ 
+### Token Defaults
+ 
 | Token | Purpose | Default Expiry |
 |---|---|---|
 | Access Token | Authorizes protected API requests | 15 minutes |
 | Refresh Token | Obtains new access tokens | 7 days |
-| Email Verification Token | Verifies email | 30 minutes |
+| Email Verification Token | Verifies email address | 30 minutes |
 | Password Reset Token | Resets password | 15 minutes |
-
+ 
+Expiry values are configurable through environment variables.
+ 
 ---
-
-## 🧠 AI Integration & Streaming
-
-The OpenAI Node.js SDK is pointed at Groq's OpenAI-compatible endpoint:
-
+ 
+## 🧠 AI Chat & Streaming
+ 
+The OpenAI SDK is configured with Groq's OpenAI-compatible endpoint:
+ 
 ```text
 https://api.groq.com/openai/v1
 ```
-
+ 
 | Purpose | Default Model |
 |---|---|
 | Chat responses | `openai/gpt-oss-20b` |
 | Summarization | `openai/gpt-oss-120b` |
-
-Models are configurable via environment variables.
-
-### Streaming with Server-Sent Events (SSE)
-
+ 
+Models are configurable via `GROQ_MODEL` and `GROQ_SUMMARIZATION_MODEL`.
+ 
 ```mermaid
 sequenceDiagram
     autonumber
@@ -384,56 +381,38 @@ sequenceDiagram
     participant F as Frontend
     participant B as Backend
     participant G as Groq
-
+ 
     U->>F: Send message
     F->>B: POST /api/chat/stream
-    B->>B: Load conversation and relevant memory
     B->>G: Start streaming completion
     loop Response chunks
         G-->>B: Token chunk
         B-->>F: SSE event
-        F-->>U: Update response progressively
+        F-->>U: Progressive update
     end
-    B->>B: Persist messages
     B-->>F: Stream complete
+    U->>F: (optional) Stop generation
 ```
-
-**Benefits:** progressive rendering · no waiting for the full response · stop generation mid-stream · graceful stream error handling.
-
-**Retry handling:** a dedicated Groq retry utility handles temporary API failures and rate-limit errors.
-
+ 
+A dedicated Groq retry utility handles temporary API failures and rate-limit errors.
+ 
 ---
-
-## 🗂️ Conversation Management
-
-Conversation logic is separated from AI response generation.
-
-- Create, list, retrieve, rename, and delete conversations.
-- Maintain conversation history.
-- Generate titles and summaries.
-
-**User isolation:** every conversation belongs to a user. The backend verifies ownership before any read, update, or delete, preventing cross-user access.
-
----
-
-## 🧩 Memory System
-
-A persistent, user-specific memory lets the AI use relevant context without users repeating themselves.
-
+ 
+## 🧩 Persistent Memory
+ 
 ```mermaid
 flowchart TD
     Msg["User message"] --> Extract["Identify memory-worthy info"]
     Extract --> Conflict{"Conflicts with<br/>existing memory?"}
     Conflict -->|Yes| Correct["Memory Correction Service<br/>resolve / update"]
     Conflict -->|No| Save["Save new memory"]
-    Correct --> Store[("Memory collection")]
-    Save --> Store
+    Correct --> Embed["Generate embedding<br/>Cloudflare Workers AI"]
+    Save --> Embed
+    Embed --> Store[("Memory collection<br/>MongoDB Atlas")]
     Store --> Filter["Active-memory filter<br/>excludes expired"]
-    Filter --> Prompt["Included in prompt context"]
+    Filter --> Prompt["Added to Groq prompt context"]
 ```
-
-### Categories
-
+ 
 | Category | Description |
 |---|---|
 | `personal` | General personal information |
@@ -444,72 +423,70 @@ flowchart TD
 | `projects` | Project-related information |
 | `work` | Work-related context |
 | `other` | Anything else |
-
-### Types & Importance
-
-- **Permanent** - remains until changed or deleted.
-- **Temporary** - useful for a limited time; has an expiration date.
-- **Importance** - `high`, `medium`, `low`; guides retrieval and prompt construction.
-
-### Conflict Resolution Example
-
-| Existing memory | New correction | Outcome |
-|---|---|---|
-| "The user is learning JavaScript." | "The user is now working with TypeScript." | Conflict resolved rather than keeping both as equally current facts |
-
-### Expiration
-
-Temporary memories use an `expiresAt` date and a **MongoDB TTL index**. Because TTL deletion is not instantaneous, expired memories are **also filtered at query time**.
-
+ 
+- **Permanent** memories remain until changed or deleted.
+- **Temporary** memories expire automatically using `expiresAt` and a MongoDB TTL index. Because TTL deletion is not instantaneous, expired memories are also filtered at query time.
+- **Importance** (`high`, `medium`, `low`) guides retrieval and prompt construction.
+- **Conflict resolution** updates memories when new information supersedes old, for example *"learning JavaScript"* → *"now working with TypeScript"*.
+- All memories are scoped to the authenticated user.
+ 
 ---
-
+ 
 ## 🔎 RAG & Vector Search
-
-Retrieval-Augmented Generation retrieves relevant information and supplies it to the LLM as extra context, instead of relying only on the model's built-in knowledge.
-
+ 
+RAG retrieves relevant user memories and supplies them to the Groq LLM as context, so responses stay personalized across conversations.
+ 
 ```mermaid
 flowchart TD
-    Input["User information or query"] --> Embed["Ollama Embedding Service<br/>nomic-embed-text"]
-    Embed --> Vec["768-dim embedding vector"]
+    Input["User query"] --> Embed["Cloudflare Workers AI<br/>bge-base-en-v1.5"]
+    Embed --> Vec["768-dim embedding"]
     Vec --> Atlas[("MongoDB Atlas<br/>Vector Search")]
-    Atlas --> Retrieve["Retrieve semantically<br/>similar context"]
+    Atlas --> Retrieve["Retrieve relevant memories<br/>(user-scoped)"]
     Retrieve --> Prompt["Context-aware prompt"]
     Prompt --> LLM["Groq LLM"]
-    LLM --> Resp["AI response"]
+    LLM --> Resp["Streamed AI response"]
 ```
-
+ 
 ### Embedding Configuration
-
-```env
-OLLAMA_BASE_URL=http://localhost:11434
-OLLAMA_EMBEDDING_MODEL=nomic-embed-text
-OLLAMA_EMBEDDING_DIMENSIONS=768
-```
-
-The embedding service has been tested with single-text and multi-text generation, producing 768-dimensional vectors.
-
-> ⚠️ **Important:** The Atlas Vector Search index dimensions **must match** the embedding model's output. If you change the model, existing vectors may need regenerating and the index must be updated.
-
-### Deployment Consideration
-
-Ollama currently runs locally. A deployed backend **cannot** reach Ollama on your personal computer via `localhost`. Before production, either:
-
-1. Run the embedding service in a private environment reachable by the backend, **or**
-2. Replace it with a hosted embedding provider.
-
+ 
+| Setting | Value |
+|---|---|
+| Provider | Cloudflare Workers AI |
+| Model | `@cf/baai/bge-base-en-v1.5` |
+| Vector dimensions | `768` |
+| Vector database | MongoDB Atlas |
+| Search mechanism | MongoDB Atlas Vector Search |
+ 
+### Retrieval Workflow
+ 
+1. User information is converted into an embedding and stored alongside its memory.
+2. When a query arrives, it is converted into an embedding.
+3. Atlas Vector Search retrieves semantically relevant memories.
+4. Retrieved memories are added to the Groq prompt context.
+5. Groq generates a context-aware response, streamed back via SSE.
+ 
+### Validation
+ 
+- Single-text and multiple-text embedding generation tested.
+- 768-dimensional output validated.
+- Atlas Vector Search integration implemented.
+- Existing memory embeddings migrated to Cloudflare Workers AI.
+- Cross-conversation retrieval validated through real Groq responses.
+- Memory store automated test suite: **12 / 12 passing**.
+ 
+> **Important:** The Atlas Vector Search index dimensions must match the embedding model output. Changing the embedding model requires regenerating existing vectors and updating the vector index.
+ 
 ---
-
+ 
 ## 🗄️ Database Design
-
-MongoDB Atlas is the primary database; Mongoose handles schemas, validation, and queries.
-
+ 
 ```mermaid
 erDiagram
     USER ||--o{ CONVERSATION : owns
     USER ||--o{ MEMORY : owns
     USER ||--o{ REFRESH_TOKEN : "has sessions"
     USER ||--o{ ACCOUNT_ACTION_TOKEN : requests
-
+ 
     MEMORY {
         ObjectId userId
         string content
@@ -517,33 +494,29 @@ erDiagram
         string memoryKey
         string memoryType
         string importance
+        number[] embedding
         date expiresAt
         date createdAt
         date updatedAt
     }
 ```
-
+ 
 | Model | Purpose |
 |---|---|
 | `User` | Accounts and authentication details |
-| `Conversation` | Chat conversations and history |
-| `Memory` | User-specific memories |
-| `RefreshToken` | Refresh sessions |
+| `Conversation` | Chat conversations and messages |
+| `Memory` | User memories and their embeddings |
+| `RefreshToken` | Refresh-token sessions |
 | `AccountActionToken` | Email verification and password reset actions |
-
-### Key Indexes (Memory)
-
-- **Unique partial index** on `userId` + `memoryKey` - supports per-user memory management.
-- **TTL index** on `expiresAt` - removes expired temporary memories.
-
-### Other Database Practices
-
-Schema validation · unique / partial / TTL indexes · timestamps · connection monitoring · slow-query monitoring.
-
+ 
+**Key memory indexes:** a unique partial index on `userId` + `memoryKey`, a TTL index on `expiresAt`, and the Atlas Vector Search index on the embedding field.
+ 
+Other practices: schema validation, timestamps, connection monitoring, and slow-query monitoring.
+ 
 ---
-
+ 
 ## 🛡️ Security
-
+ 
 ```mermaid
 flowchart LR
     Req["Incoming request"] --> H["Helmet headers"]
@@ -551,88 +524,69 @@ flowchart LR
     CORS --> Body["Body size limit"]
     Body --> RL["Rate limiting"]
     RL --> JWT["JWT verification"]
-    JWT --> Own["Ownership / user-scope check"]
+    JWT --> Own["User-scope check"]
     Own --> Handler["Controller"]
     Handler --> Err["Centralized error handler"]
 ```
-
-### Implemented Measures
-
-- bcryptjs password hashing
+ 
+- bcrypt password hashing
 - JWT authentication with refresh-token rotation
-- Protected, user-scoped routes
-- Helmet security headers
-- CORS origin configuration
+- Protected, user-scoped routes and data isolation
+- Helmet security headers and CORS origin configuration
 - Request body size limits
-- Layered rate limiting
+- Layered rate limiting (e.g. authentication: 10 requests / 15 min per IP; account actions: 5 requests / hour per IP)
 - Centralized error handling
-- Environment-based secrets
-- Sensitive log-field redaction
+- Environment-based secrets and sensitive log-field redaction
 - Expiring account-action tokens
-
-### Rate Limiting
-
-| Operation | Limit |
-|---|---|
-| Authentication | 10 requests / 15 min per IP |
-| Account actions | 5 requests / hour per IP |
-| Chat & other API operations | Dedicated API and operation-specific limiters |
-
-Actual limits are defined in the backend middleware configuration.
-
-### Production Considerations
-
-- Use a **shared store such as Redis** for rate limiting across multiple instances.
-- Use **HTTPS** and securely managed secrets.
-
+- HTTPS in production
+ 
+**Security practices:** use strong, unique JWT secrets · never commit environment files · restrict API credentials to required permissions · keep production and local credentials separate.
+ 
 ---
-
+ 
 ## 📊 Logging & Monitoring
-
-Pino provides structured JSON logging with configurable levels, request ID tracking, request duration, DB connection monitoring, slow-query monitoring, Groq retry/error logging, and safe error metadata.
-
-**Never logged:** passwords, access/refresh tokens, API keys, prompts and private messages, memory contents, conversation summaries.
-
-### Health Endpoints
-
+ 
+Pino provides structured JSON logging with configurable levels, request ID tracking, request duration, database connection monitoring, slow-query monitoring, and Groq retry/error logging.
+ 
+**Never logged:** passwords, tokens, API keys, prompts and private messages, memory contents, conversation summaries.
+ 
 | Endpoint | Purpose |
 |---|---|
 | `/` | Basic application health response |
 | `/health/live` | Process liveness |
-| `/health/ready` | Readiness (checks MongoDB connection state) |
-
-### Graceful Shutdown
-
+| `/health/ready` | Readiness (MongoDB connection state) |
+ 
 ```mermaid
 flowchart LR
-    Sig["SIGTERM / SIGINT"] --> A["Stop accepting<br/>new connections"]
-    A --> B["Close active<br/>server connections"]
+    Sig["Shutdown signal"] --> A["Stop accepting<br/>new connections"]
+    A --> B["Close active<br/>connections"]
     B --> C["Disconnect MongoDB"]
     C --> D["Exit cleanly"]
 ```
-
+ 
 ---
-
+ 
 ## 📡 API Reference
-
-All routes use the `/api` prefix. Exact payloads are defined by the route, controller, and service implementations.
-
+ 
+All routes use the `/api` prefix.
+ 
 ### Authentication
-
+ 
 | Method | Endpoint | Description | Access |
 |---|---|---|---|
-| POST | `/api/auth/register` | Register a user | Public |
-| POST | `/api/auth/login` | Login | Public |
-| POST | `/api/auth/refresh` | Refresh tokens | Refresh session |
-| POST | `/api/auth/logout` | Logout | Session |
-| POST | `/api/auth/verify-email` | Verify email | Public |
+| POST | `/api/auth/register` | Register a new account | Public |
+| POST | `/api/auth/login` | Authenticate a user | Public |
+| POST | `/api/auth/logout` | Log out and invalidate session | Protected |
+| POST | `/api/auth/refresh` | Refresh authentication tokens | Refresh token |
+| GET | `/api/auth/me` | Retrieve authenticated user | Protected |
+| POST | `/api/auth/verify-email` | Verify email address | Public |
 | POST | `/api/auth/resend-verification` | Resend verification email | Public |
-| POST | `/api/auth/forgot-password` | Request password reset | Public |
+| POST | `/api/auth/forgot-password` | Request password recovery | Public |
 | POST | `/api/auth/reset-password` | Reset password | Public |
-| GET | `/api/auth/me` | Get authenticated user | Protected |
-
+| DELETE | `/api/auth/me` | Delete account and associated data (password required) | Protected |
+ 
 ### Chat & Conversations
-
+ 
 | Method | Endpoint | Description | Access |
 |---|---|---|---|
 | POST | `/api/chat` | Generate an AI response | Protected |
@@ -641,307 +595,255 @@ All routes use the `/api` prefix. Exact payloads are defined by the route, contr
 | GET | `/api/chat/conversations/:conversationId` | Get conversation details | Protected |
 | PATCH | `/api/chat/conversations/:conversationId` | Update (rename) conversation | Protected |
 | DELETE | `/api/chat/conversations/:conversationId` | Delete conversation | Protected |
-
+ 
 ### Memory
-
+ 
 | Method | Endpoint | Description | Access |
 |---|---|---|---|
 | GET | `/api/memories` | Get user memories | Protected |
 | POST | `/api/memories` | Create a memory | Protected |
 | DELETE | `/api/memories` | Delete user memories | Protected |
 | DELETE | `/api/memories/:id` | Delete a specific memory | Protected |
-
+ 
+Refer to the backend route files for exact request payloads and response formats.
+ 
 ---
-
+ 
 ## 🔧 Environment Configuration
-
-The backend reads variables from `OpenAI_Key/src/.env`.
-
-> 🚫 **Never commit `.env` files, API keys, database credentials, or JWT secrets.**
-
+ 
+The backend reads variables from `OpenAI_Key/src/.env`. Configuration and validation rules are centralized in `OpenAI_Key/src/config/config.js`.
+ 
+> 🚫 **Never commit `.env` files or expose API keys, database credentials, or JWT secrets.**
+ 
 | Variable | Purpose |
 |---|---|
 | `NODE_ENV` | Application environment |
 | `LOG_LEVEL` | Logging level |
-| `PORT` | Backend port |
-| `TRUST_PROXY_HOPS` | Trusted proxy configuration |
-| `JSON_BODY_LIMIT` | JSON request size limit |
-| `MONGODB_URI` | MongoDB connection string |
-| `MONGODB_SLOW_QUERY_MS` | Slow-query threshold |
-| `GROQ_API_KEY` | Groq API key |
-| `GROQ_MODEL` | Chat model |
+| `PORT` | Backend server port |
+| `TRUST_PROXY_HOPS` | Trusted reverse-proxy configuration |
+| `JSON_BODY_LIMIT` | Maximum JSON request body size |
+| `MONGODB_URI` | MongoDB Atlas connection string |
+| `MONGODB_SLOW_QUERY_MS` | Slow database query threshold |
+| `GROQ_API_KEY` | Groq API credential |
+| `GROQ_MODEL` | Main Groq model |
 | `GROQ_SUMMARIZATION_MODEL` | Summarization model |
-| `JWT_ACCESS_SECRET` | Access token signing secret |
-| `JWT_REFRESH_SECRET` | Refresh token signing secret |
-| `JWT_ACCESS_EXPIRES_IN` | Access token expiry |
-| `JWT_REFRESH_EXPIRES_IN` | Refresh token expiry |
+| `JWT_ACCESS_SECRET` | Access-token signing secret |
+| `JWT_REFRESH_SECRET` | Refresh-token signing secret |
+| `JWT_ACCESS_EXPIRES_IN` | Access-token expiration |
+| `JWT_REFRESH_EXPIRES_IN` | Refresh-token expiration |
 | `FRONTEND_URL` | Allowed frontend origin |
-| `RESEND_API_KEY` | Resend API key |
-| `RESEND_FROM_EMAIL` | Verified sender email |
-| `EMAIL_VERIFICATION_EXPIRES_MINUTES` | Verification token expiry |
-| `PASSWORD_RESET_EXPIRES_MINUTES` | Password reset token expiry |
-| `OLLAMA_BASE_URL` | Ollama service URL |
-| `OLLAMA_EMBEDDING_MODEL` | Embedding model |
-| `OLLAMA_EMBEDDING_DIMENSIONS` | Embedding vector dimensions |
-
-### Example `.env` Template
-
-```env
-NODE_ENV=development
-LOG_LEVEL=debug
-PORT=5000
-
-TRUST_PROXY_HOPS=0
-JSON_BODY_LIMIT=1mb
-
-MONGODB_URI=your_mongodb_connection_string
-MONGODB_SLOW_QUERY_MS=250
-
-GROQ_API_KEY=your_groq_api_key
-GROQ_MODEL=openai/gpt-oss-20b
-GROQ_SUMMARIZATION_MODEL=openai/gpt-oss-120b
-
-JWT_ACCESS_SECRET=your_access_secret
-JWT_REFRESH_SECRET=your_refresh_secret
-JWT_ACCESS_EXPIRES_IN=15m
-JWT_REFRESH_EXPIRES_IN=7d
-
-FRONTEND_URL=http://localhost:5173
-
-RESEND_API_KEY=your_resend_api_key
-RESEND_FROM_EMAIL=your_verified_sender_email
-
-EMAIL_VERIFICATION_EXPIRES_MINUTES=30
-PASSWORD_RESET_EXPIRES_MINUTES=15
-
-OLLAMA_BASE_URL=http://localhost:11434
-OLLAMA_EMBEDDING_MODEL=nomic-embed-text
-OLLAMA_EMBEDDING_DIMENSIONS=768
-```
-
-Replace every placeholder with your own values and never reuse example secrets in production. Required configuration is validated at startup - see `src/config/config.js` for current rules and defaults.
-
+| `RESEND_API_KEY` | Resend API credential |
+| `RESEND_FROM_EMAIL` | Sender email address |
+| `EMAIL_VERIFICATION_EXPIRES_MINUTES` | Verification token expiration |
+| `PASSWORD_RESET_EXPIRES_MINUTES` | Password reset token expiration |
+| *Cloudflare Workers AI variables* | Embedding credentials and model settings - see the exact names in `src/config/config.js` |
+ 
+Production environment variables are configured separately from local development in the Render and Vercel dashboards.
+ 
 ---
-
-## 🚀 Quick Start
-
-### Prerequisites
-
-- Node.js and npm
-- MongoDB Atlas account
-- Groq API account and key
-- [Ollama](https://ollama.com) with the `nomic-embed-text` model
-
-### Setup Overview
-
+ 
+## 🚀 Getting Started
+ 
 ```mermaid
 flowchart LR
-    A["1. Clone repo"] --> B["2. Install backend deps"]
+    A["1. Clone"] --> B["2. Install backend"]
     B --> C["3. Create src/.env"]
-    C --> D["4. Install Ollama +<br/>pull model"]
-    D --> E["5. Start backend :5000"]
-    E --> F["6. Install frontend deps"]
-    F --> G["7. Start frontend :5173"]
-    G --> H["8. Register and chat 🎉"]
+    C --> D["4. Start backend :5000"]
+    D --> E["5. Install frontend"]
+    E --> F["6. Start frontend :5173"]
+    F --> G["7. Register and chat 🎉"]
 ```
-
+ 
+### Prerequisites
+ 
+- Node.js and npm
+- Git
+- MongoDB Atlas account and database (with a Vector Search index)
+- Groq API key
+- Cloudflare account with Workers AI access
+- Resend account for email
+ 
 ### 1. Clone
-
+ 
 ```bash
-git clone YOUR_REPOSITORY_URL
+git clone <YOUR_GITHUB_REPOSITORY_URL>
 cd Groq_chatbot
 ```
-
-### 2. Backend
-
+ 
+### 2. Configure and start the backend
+ 
 ```bash
 cd OpenAI_Key
 npm install
 ```
-
-Create `src/.env` using the [template above](#example-env-template).
-
-### 3. Ollama
-
-```bash
-ollama pull nomic-embed-text
-ollama list        # verify the model is available
-```
-
-### 4. Start the backend
-
+ 
+Create `OpenAI_Key/src/.env` using the variable names in `src/config/config.js`, then:
+ 
 ```bash
 npm run dev
 ```
-
-Runs at `http://localhost:5000`.
-
-### 5. Frontend (new terminal)
-
+ 
+If you prefer to run the server directly:
+ 
+```bash
+node --env-file=src/.env server.js
+```
+ 
+The backend runs at `http://localhost:5000`.
+ 
+### 3. Configure and start the frontend
+ 
+In a new terminal:
+ 
 ```bash
 cd groq-chatbot-frontend
 npm install
 npm run dev
 ```
-
-Runs at `http://localhost:5173`.
-
-### 6. Verify
-
-- `http://localhost:5000/`
+ 
+Set the frontend's API base URL to `http://localhost:5000` for local development. The frontend runs at `http://localhost:5173`.
+ 
+### 4. Verify
+ 
 - `http://localhost:5000/health/live`
 - `http://localhost:5000/health/ready`
 - Open `http://localhost:5173`, register an account, and start chatting.
-
+ 
 ---
-
+ 
 ## 📜 Scripts & Commands
-
-### Backend
-
-| Command | Description |
-|---|---|
-| `npm install` | Install dependencies |
-| `npm run dev` | Start in watch mode |
-| `npm start` | Start the server |
-
-> The backend `test` script is still a placeholder - no automated test runner is configured yet.
-
-### Frontend
-
-| Command | Description |
-|---|---|
-| `npm install` | Install dependencies |
-| `npm run dev` | Start Vite dev server |
-| `npm run build` | TypeScript checks + production build |
-| `npm run lint` | Run Oxlint |
-| `npm run preview` | Preview production build |
-
-### Embedding Test
-
-From the backend directory:
-
-```bash
-node --env-file=src/.env scripts/testEmbedding.js
-```
-
-The explicit `--env-file` flag is required because the env file lives in `src/`, not the backend root.
-
+ 
+| Location | Command | Description |
+|---|---|---|
+| Backend | `npm install` | Install dependencies |
+| Backend | `npm run dev` | Start in watch mode |
+| Backend | `npm start` | Start the server |
+| Frontend | `npm install` | Install dependencies |
+| Frontend | `npm run dev` | Start Vite dev server |
+| Frontend | `npm run build` | TypeScript checks + production build |
+| Frontend | `npm run lint` | Run Oxlint |
+| Frontend | `npm run preview` | Preview production build |
+ 
 ---
-
-## ✅ Testing & QA
-
+ 
+## 🧪 Testing & QA
+ 
 | Area | Status |
 |---|---|
 | Frontend production build | ✅ Passing |
 | Frontend lint (Oxlint) | ✅ Passing |
-| Manual workflow testing (auth, chat, streaming, conversations, UI) | ✅ Done |
-| Backend manual verification | ✅ Done during implementation |
-| Backend automated test suite | ⏳ Not yet implemented |
-| End-to-end tests | ⏳ Not yet implemented |
-
-**Areas needing automated tests before production:** authentication & authorization · refresh token rotation · verification & password reset · conversation ownership · memory isolation · memory conflict resolution · embedding generation · vector retrieval · rate limiting · error handling · health checks.
-
-**Candidate tooling:** Vitest or Jest · Supertest · a dedicated MongoDB test database · frontend component tests · Playwright for E2E.
-
+| Authentication workflows | ✅ Tested |
+| Authorization and protected routes | ✅ Tested |
+| Email verification | ✅ Tested |
+| Password recovery | ✅ Tested |
+| Account deletion | ✅ Tested |
+| Chat and SSE streaming | ✅ Tested |
+| Conversation management | ✅ Tested |
+| Memory isolation | ✅ Tested |
+| Memory conflict resolution | ✅ Tested |
+| RAG and cross-conversation retrieval | ✅ Validated |
+| Memory store automated tests | ✅ 12 / 12 passing |
+| Frontend workflow validation | ✅ Completed |
+| Backend QA | ✅ Completed |
+| Production deployment workflows | ✅ Verified |
+ 
+QA combined automated tests (where available) with manual workflow validation.
+ 
 ---
-
-## 🩺 Troubleshooting
-
-| Problem | What to check |
-|---|---|
-| **Env file not found** | File must be at `OpenAI_Key/src/.env`. For standalone scripts use `node --env-file=src/.env <script>`. |
-| **MongoDB connection failure** | Connection string, DB username/password, Atlas network access (IP allow-list), database availability. |
-| **Groq API errors** | API key, model availability, rate limits, tokens-per-minute limits, request size / model constraints. |
-| **Ollama connection failure** | Run `ollama list`; check `http://localhost:11434`; confirm the configured model exists. |
-| **Frontend can't reach backend** | Backend on `:5000`, frontend on `:5173`, `FRONTEND_URL` matches the frontend origin, CORS config, browser console and backend logs. |
-| **Works locally, fails when deployed** | `localhost` means the machine/container running the backend - Ollama must be reachable from the deployed backend. |
-
----
-
-## 🗺️ Roadmap
-
-### Deployment Plan
-
-```mermaid
-flowchart LR
-    T0["T9.0<br/>README and docs"] --> T1["T9.1<br/>Git and hosting decisions"]
-    T1 --> T2["T9.2<br/>Backend prod config"]
-    T2 --> T3["T9.3<br/>Frontend deploy"]
-    T3 --> T4["T9.4<br/>Backend deploy"]
-    T4 --> T5["T9.5<br/>MongoDB prod config"]
-    T5 --> T6["T9.6<br/>Secrets and domain"]
-    T6 --> T7["T9.7<br/>CI/CD"]
-    T7 --> T8["T9.8<br/>Verification and rollback"]
-```
-
-| Task | Description | Status |
-|---|---|---|
-| P3-T9.0 | Project README and architecture documentation | 🟡 In progress |
-| P3-T9.1 | Git repository preparation and hosting decisions | ⚪ Pending |
-| P3-T9.2 | Backend production configuration | ⚪ Pending |
-| P3-T9.3 | Frontend production deployment | ⚪ Pending |
-| P3-T9.4 | Backend deployment | ⚪ Pending |
-| P3-T9.5 | MongoDB production configuration | ⚪ Pending |
-| P3-T9.6 | Environment variables, secrets, and domain configuration | ⚪ Pending |
-| P3-T9.7 | CI/CD pipeline | ⚪ Pending |
-| P3-T9.8 | Production verification and rollback planning | ⚪ Pending |
-
-### Target Production Architecture (Planned)
-
+ 
+## 🌐 Production Deployment
+ 
 ```mermaid
 flowchart TB
-    User([Users]) -->|HTTPS| FE["Frontend Hosting"]
-    User -->|HTTPS| BE["Backend Service"]
-    FE --> BE
-    BE --> Redis[("Redis<br/>distributed rate limiting")]
-    BE --> Atlas[("MongoDB Atlas<br/>+ Vector Search")]
-    BE --> Groq["Groq API"]
-    BE --> Emb["Embedding Service<br/>private network or hosted provider"]
-    BE --> Resend["Resend"]
-    BE --> Mon["Logging and error monitoring"]
+    Users([👥 Users]) -->|HTTPS| Vercel["Frontend<br/>Vercel"]
+    Vercel -->|"HTTPS · REST + SSE"| Render["Backend<br/>Render"]
+    Render --> Atlas[("MongoDB Atlas<br/>data + Vector Search")]
+    Render --> Groq["Groq API<br/>chat"]
+    Render --> CF["Cloudflare Workers AI<br/>embeddings"]
+    Render --> Resend["Resend<br/>email"]
 ```
-
-> Hosting providers are not yet chosen; they will be finalized in **P3-T9.1**. Initial target scale: **~100-1,000 users**.
-
-**Items to evaluate:** hosting provider and pricing · backend resources · frontend hosting · Atlas capacity · Groq usage limits · embedding infrastructure · Redis · HTTPS and domain · monitoring · backups and recovery · CI/CD.
-
-### Future Enhancements
-
-- Automated backend unit / integration tests and E2E tests
-- Redis-based distributed rate limiting
+ 
+| Component | Platform |
+|---|---|
+| Frontend | Vercel - [smart-groq-chatbot.vercel.app](https://smart-groq-chatbot.vercel.app/) |
+| Backend | Render |
+| Database | MongoDB Atlas |
+| Chat AI | Groq API |
+| Embeddings | Cloudflare Workers AI |
+| Email | Resend |
+ 
+- **Frontend:** deployed on Vercel.
+- **Backend:** deployed on Render with production environment variables configured separately from local development; reverse-proxy behavior is configured through backend deployment settings.
+- **Database:** MongoDB Atlas stores accounts, conversations, refresh sessions, memories, and embeddings; Atlas Vector Search powers semantic memory retrieval.
+ 
+### Deployment Checklist
+ 
+- [x] Frontend deployed
+- [x] Backend deployed
+- [x] MongoDB Atlas connected
+- [x] Groq API integration verified
+- [x] Cloudflare Workers AI integration verified
+- [x] Authentication workflows validated
+- [x] Chat and streaming workflows validated
+- [x] Memory and RAG workflows validated
+- [x] Frontend production build verified
+- [x] Production application workflows tested
+ 
+---
+ 
+## 🩺 Troubleshooting
+ 
+| Problem | What to check |
+|---|---|
+| **Env file not found** | File must be at `OpenAI_Key/src/.env`; for direct runs use `node --env-file=src/.env server.js`. |
+| **MongoDB connection failure** | Connection string, credentials, Atlas network access (IP allow-list), database availability. |
+| **Groq API errors** | API key, model availability, rate limits, tokens-per-minute limits, request size. |
+| **Embedding / RAG errors** | Cloudflare credentials and model name, vector dimensions (`768`) matching the Atlas Vector Search index. |
+| **Frontend can't reach backend** | Backend URL in frontend config, `FRONTEND_URL` matches the frontend origin, CORS, browser console, backend logs. |
+| **Emails not arriving** | Resend API key, verified sender address (`RESEND_FROM_EMAIL`), spam folder. |
+ 
+---
+ 
+## 🗺️ Roadmap & Project Status
+ 
+| Phase | Description | Status |
+|---|---|---|
+| Phase 1 | Core chatbot and full-stack implementation | ✅ Complete |
+| Phase 2 | Persistent memory, embeddings, and RAG | ✅ Complete |
+| Phase 3 | Frontend production readiness and backend QA | ✅ Complete |
+| Phase 4 | Production deployment and verification | ✅ Complete |
+ 
+**Development status:** Complete · **Deployment status:** Verified and live
+ 
+The project is feature-complete and deployed. It will be maintained as needed, with fixes and improvements handled as issues or new requirements arise.
+ 
+### Possible Future Enhancements
+ 
+- Expanded automated backend integration and end-to-end tests
+- MongoDB Atlas backup and recovery strategy
+- Redis-based distributed rate limiting if scaling requires it
 - Background job processing and message queues
-- Improved RAG retrieval and ranking; advanced memory retrieval
-- Usage analytics; token and API cost tracking
+- Usage analytics and AI token-cost tracking
 - Admin dashboard
-- Production monitoring and alerting
+- Production monitoring and alerting improvements
 - CI/CD automation
-- Docker-based deployment and horizontal scaling
 - Multi-provider LLM support
-
+ 
 ---
-
-## 📌 Project Status
-
-The core full-stack implementation, AI integration, authentication, conversation management, memory architecture, frontend improvements, RAG foundations, and backend logging are complete.
-
-**Current priority:** finish documentation (P3-T9) and move on to production deployment.
-
+ 
+## 👨‍💻 Development Notes
+ 
+- Keep frontend and backend responsibilities separated.
+- Keep user-specific data isolated by authenticated user ID.
+- Avoid exposing secrets in source code or logs.
+- Keep embedding dimensions consistent with the Atlas Vector Search index.
+- Validate changes locally before deploying.
+- Update this documentation when architecture or configuration changes.
+ 
 ---
-
-## ⚠️ Important Notes
-
-- Never commit `.env` files, API keys, database credentials, or JWT secrets.
-- Configure MongoDB Atlas Vector Search before relying on semantic retrieval.
-- Ensure embedding dimensions match the vector index.
-- Do not expose Ollama or other internal services publicly without proper security controls.
-- Use HTTPS and secure secrets in production.
-- Review all production configuration before making the application public.
-
----
-
+ 
 <div align="center">
-
+ 
 *Built as a full-stack AI application to explore modern web development, LLM integration, persistent memory, embeddings, and Retrieval-Augmented Generation.*
-
+ 
 </div>

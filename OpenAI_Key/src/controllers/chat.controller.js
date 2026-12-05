@@ -31,7 +31,14 @@ import {
 import { getGroqUserError } from "../utils/groqError.utils.js";
 
 
-const buildSystemPrompt = (memories) => {
+const buildSystemPrompt = (memories, userName) => {
+  const profileContext = userName
+    ? `Authenticated user profile:
+- Name: ${userName}
+
+Use this profile information when the user asks about their identity.
+Do not invent or guess profile details.`
+    : "Authenticated user's name is not available.";
   const memoryText = memories.length
     ? memories.map((memory) => {
         const type = memory.memoryType || "permanent";
@@ -49,6 +56,10 @@ const buildSystemPrompt = (memories) => {
 
 
   return `
+
+USER PROFILE CONTEXT:
+
+${profileContext}
 USER MEMORY CONTEXT:
 
 ${memoryContext}
@@ -185,7 +196,10 @@ export const handleChat = async (req, res) => {
     // 5. BUILD SYSTEM PROMPT
     // ---------------------------------------------
 
-    const systemPrompt = buildSystemPrompt(memories);
+   const systemPrompt = buildSystemPrompt(
+      memories,
+      req.user.name
+    );
 
     const systemMessage = {
       role: "system",
@@ -300,7 +314,15 @@ const formatMemoriesForPrompt = (memories = []) => {
   }).join("\n");
 };
 
-const buildStreamingSystemPrompt = (memories) => {
+const buildStreamingSystemPrompt = (memories, userName) => {
+  const profileContext = userName
+    ? `Authenticated user profile:
+- Name: ${userName}
+
+Use this profile information when the user asks about their identity.
+Do not invent or guess profile details.`
+    : "Authenticated user's name is not available.";
+
   const memoryText = memories.length
     ? memories.map((memory) => `- ${memory.content}`).join("\n")
     : "No saved memories yet.";
@@ -308,6 +330,10 @@ const buildStreamingSystemPrompt = (memories) => {
     const memoryContext = formatMemoriesForPrompt(memories);
 
   return `
+
+USER PROFILE CONTEXT:
+
+${profileContext}
 
 USER MEMORY CONTEXT:
 
@@ -532,7 +558,7 @@ export const handleChatStream = async (req, res) => {
     // ---------------------------------------------
 
     const streamingSystemPrompt =
-      buildStreamingSystemPrompt(memories);
+      buildStreamingSystemPrompt(memories, req.user.name);
 
     const systemMessage = {
       role: "system",

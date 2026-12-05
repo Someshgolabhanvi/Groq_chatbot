@@ -9,6 +9,7 @@ import { useChat } from "../hooks/useChat";
 import { useAuth } from "../context/useAuth";
 
 import type { Theme } from "../App";
+import SettingsDialog from "../components/SettingsDialog";
 
 import "../App.css";
 
@@ -18,7 +19,7 @@ interface ChatPageProps {
 }
 
 const ChatPage = ({ theme, onToggleTheme }: ChatPageProps) => {
-  const { user, logout } = useAuth();
+  const { user, logout, deleteAccount } = useAuth();
 
   const {
     messages,
@@ -46,6 +47,8 @@ const ChatPage = ({ theme, onToggleTheme }: ChatPageProps) => {
 
   const [draftMessage, setDraftMessage] = useState("");
   const [editingMessageIndex, setEditingMessageIndex] = useState<number | null>(null);
+  const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({
@@ -53,6 +56,20 @@ const ChatPage = ({ theme, onToggleTheme }: ChatPageProps) => {
       block: "end"
     });
   }, [messages, sending, streamingMessage]);
+
+  useEffect(() => {
+  const handleEscape = (event: KeyboardEvent) => {
+    if (event.key === "Escape") {
+      setIsSidebarOpen(false);
+    }
+  };
+
+  window.addEventListener("keydown", handleEscape);
+
+  return () => {
+    window.removeEventListener("keydown", handleEscape);
+  };
+}, []);
 
   const handleEditMessage = (index: number) => {
     const selectedMessage = messages[index];
@@ -91,18 +108,29 @@ const ChatPage = ({ theme, onToggleTheme }: ChatPageProps) => {
     setDraftMessage("");
   };
 
-  const handleStartNewChat = () => {
-    handleCancelEdit();
-    startNewChat();
-  };
+ const handleStartNewChat = () => {
+  handleCancelEdit();
+  startNewChat();
+  setIsSidebarOpen(false);
+};
 
-  const handleSelectConversation = (id: string) => {
-    handleCancelEdit();
-    selectConversation(id);
-  };
+const handleSelectConversation = (id: string) => {
+  handleCancelEdit();
+  selectConversation(id);
+  setIsSidebarOpen(false);
+};
 
   return (
     <div className="app-layout">
+     {isSidebarOpen && (
+        <button
+          type="button"
+          className="sidebar-overlay"
+          aria-label="Close conversation history"
+          onClick={() => setIsSidebarOpen(false)}
+        />
+      )}
+
       <Sidebar
         conversations={conversations}
         activeConversationId={activeConversationId}
@@ -110,11 +138,22 @@ const ChatPage = ({ theme, onToggleTheme }: ChatPageProps) => {
         onSelect={handleSelectConversation}
         onRename={renameConversation}
         onDelete={deleteConversation}
+        mobileOpen={isSidebarOpen}
+        onClose={() => setIsSidebarOpen(false)}
       />
 
       <main className="chat-main">
         <header className="chat-header">
           <div>
+            <button
+              type="button"
+              className="sidebar-menu-button"
+              onClick={() => setIsSidebarOpen(true)}
+              aria-label="Open conversation history"
+              aria-expanded={isSidebarOpen}
+            >
+              ☰
+            </button>
             <h2>Groq AI Assistant</h2>
 
             <span className="status-text">
@@ -143,7 +182,13 @@ const ChatPage = ({ theme, onToggleTheme }: ChatPageProps) => {
             <span className="user-email">
               {user?.email}
             </span>
-
+            <button
+              type="button"
+              className="settings-button"
+              onClick={() => setSettingsOpen(true)}
+            >
+              Settings
+            </button>
             <button
               type="button"
               className="logout-button"
@@ -293,6 +338,13 @@ const ChatPage = ({ theme, onToggleTheme }: ChatPageProps) => {
           </p>
         </footer>
       </main>
+      {settingsOpen && user && (
+        <SettingsDialog
+          user={user}
+          onClose={() => setSettingsOpen(false)}
+          onDelete={deleteAccount}
+        />
+      )}
     </div>
   );
 };

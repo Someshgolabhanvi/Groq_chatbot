@@ -2,13 +2,21 @@
 import User from "../models/user.model.js";
 import { hashPassword, comparePassword } from "../utils/password.util.js";
 
+
 export const registerUser = async ({ name, email, password }) => {
-  const existingUser = await User.findOne({ email }).select("_id");
+  const existingUser = await User.findOne({ email });
 
   if (existingUser) {
-    const error = new Error("Email is already registered");
-    error.statusCode = 409;
-    throw error;
+    if (existingUser.emailVerified === true) {
+      const error = new Error("Email is already registered");
+      error.statusCode = 409;
+      throw error;
+    }
+
+    return {
+      user: existingUser,
+      isExistingUnverified: true
+    };
   }
 
   const hashedPassword = await hashPassword(password);
@@ -21,9 +29,22 @@ export const registerUser = async ({ name, email, password }) => {
       emailVerified: false
     });
 
-    return user;
+    return {
+      user,
+      isExistingUnverified: false
+    };
   } catch (error) {
     if (error.code === 11000) {
+      // Handle a concurrent registration for the same email.
+      const user = await User.findOne({ email });
+
+      if (user && user.emailVerified !== true) {
+        return {
+          user,
+          isExistingUnverified: true
+        };
+      }
+
       const duplicateError = new Error("Email is already registered");
       duplicateError.statusCode = 409;
       throw duplicateError;
@@ -32,6 +53,7 @@ export const registerUser = async ({ name, email, password }) => {
     throw error;
   }
 };
+
 
 export const loginUser = async ({ email, password }) => {
   const user = await User.findOne({ email }).select("+password");

@@ -7,6 +7,7 @@ import {
   refresh,
   logout,
   getCurrentUser,
+  deleteAccount,
   verifyEmail,
   resendVerification,
   forgotPassword,
@@ -36,5 +37,12 @@ router.post("/reset-password", accountActionRateLimiter, resetPassword);
 
 // Protected endpoint.
 router.get("/me", authenticate, getCurrentUser);
+
+router.delete(
+  "/me",
+  authenticate,
+  accountActionRateLimiter,
+  deleteAccount
+);
 
 export default router;

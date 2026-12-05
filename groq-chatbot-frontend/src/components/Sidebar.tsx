@@ -10,6 +10,8 @@ interface Props {
   onSelect: (id: string) => void;
   onRename: (id: string, title: string) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
+  mobileOpen: boolean;
+  onClose: () => void;
 }
 
 type DialogState =
@@ -29,7 +31,9 @@ function Sidebar({
   onNewChat,
   onSelect,
   onRename,
-  onDelete
+  onDelete,
+  mobileOpen,
+  onClose
 }: Props) {
   const [dialog, setDialog] = useState<DialogState>(null);
   const [dialogLoading, setDialogLoading] = useState(false);
@@ -103,15 +107,29 @@ function Sidebar({
 
   return (
     <>
-      <aside className="sidebar">
+      <aside
+        className={`sidebar ${mobileOpen ? "sidebar-open" : ""}`}
+        aria-label="Conversation history"
+        aria-hidden={!mobileOpen && window.innerWidth <= 600}
+      >
         <div className="sidebar-header">
           <div className="brand">
             <span className="brand-icon">G</span>
             <span>Groq Chat</span>
           </div>
+
+          <button
+            type="button"
+            className="sidebar-close-button"
+            onClick={onClose}
+            aria-label="Close conversation history"
+          >
+            ×
+          </button>
         </div>
 
         <button
+          type="button"
           className="new-chat-button"
           onClick={onNewChat}
         >
@@ -140,6 +158,7 @@ function Sidebar({
                 }`}
               >
                 <button
+                  type="button"
                   className="conversation-title"
                   onClick={() =>
                     onSelect(conversation.conversationId)
@@ -151,6 +170,7 @@ function Sidebar({
 
                 <div className="conversation-actions">
                   <button
+                    type="button"
                     title="Rename"
                     aria-label="Rename conversation"
                     onClick={() =>
@@ -161,6 +181,7 @@ function Sidebar({
                   </button>
 
                   <button
+                    type="button"
                     title="Delete"
                     aria-label="Delete conversation"
                     onClick={() =>

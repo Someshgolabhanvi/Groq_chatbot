@@ -1,5 +1,6 @@
 
 import rateLimit, { ipKeyGenerator } from "express-rate-limit";
+import config from "../config/config.js";
 
 // Shared response format for all rate limits.
 const createRateLimitHandler = (message) => (req, res) => {
@@ -32,7 +33,7 @@ export const authRateLimiter = rateLimit({
 // 5 requests per hour per IP.
 export const accountActionRateLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
-  limit: 5,
+  limit: config.nodeEnv === "production" ? 5 : 50,
   standardHeaders: "draft-8",
   legacyHeaders: false,
   handler: createRateLimitHandler(
